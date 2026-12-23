@@ -1,33 +1,54 @@
-# 0-app-template
+# gateway
 
-The starting point for a new [forkable-co](https://github.com/forkable-co) **0-suite** app. Click
-**“Use this template”**, and your repo is born compliant with the shared standards and CI.
+The **forkable suite gateway** — one sign-in and the cross-product shell, fronting a
+deployment's apps. A customer running a chosen subset of the suite (say care0 +
+word0) puts the gateway in front: users sign in once, land in the shell, and move
+between the deployed apps via the app switcher — all as the same identity.
 
-## What you get out of the box
+Part of [forkable-co](https://github.com/forkable-co). Suite design:
+[0-contrib `docs/platform-identity-and-shell.md`](https://github.com/forkable-co/0-contrib/blob/main/docs/platform-identity-and-shell.md).
 
-- **`AGENTS.md`** (+ **`CLAUDE.md`** symlink) — the [0-contrib](https://github.com/forkable-co/0-contrib)
-  standards, generated. AI tools auto-ingest it; **don't hand-edit it** (CI will fail).
-- **`.agents-this-repo.md`** — your app's own `## This repository` section, appended on render.
-- **`.0-contrib-ref`** — the 0-contrib commit you render against (pinned).
-- **`.github/workflows/agents.yml`** — the drift gate: re-renders against the pin and fails the PR on drift.
-- **`.github/workflows/bump-agents.yml`** — weekly PR when the standards advance.
+## How it works
 
-## First steps after creating from this template
+The browser only talks to the gateway. The gateway:
+
+1. signs the user in to **id0** server-side (holding the id0 token in the user's
+   gateway session);
+2. renders the `@0/ui` **shell** (app switcher + user menu);
+3. loads the selected app in an iframe via that app's **`/enter?token=…`** endpoint,
+   so the app establishes its own session from the id0 token.
+
+The switcher shows the intersection of the deployment's apps (`GATEWAY_APPS`) and the
+signed-in org's **id0 entitlements** — so an org only sees what it bought.
+
+## Stack
+
+Rust backend only (`crates/server`: Axum). No database, no tenant data of its own —
+a thin front door. `reqwest` calls id0; sessions are in-memory (`tower-sessions`).
+The shell styles are vendored from `@0/ui` into `assets/`.
+
+## Run it locally
+
+Needs id0 + at least one id0-client app (grid0/word0) already running.
 
 ```sh
-# clone 0-contrib alongside your new repo
-git clone https://github.com/forkable-co/0-contrib ../0-contrib
-
-# 1. edit .agents-this-repo.md — rename the heading, fill in stack + commands
-# 2. re-render and pin
-../0-contrib/scripts/render-agents.sh > AGENTS.md
-git -C ../0-contrib rev-parse HEAD > .0-contrib-ref
-ln -sf AGENTS.md CLAUDE.md
-
-git add -A && git commit -m "chore: initialise 0-suite standards"
+cp .env.example .env   # points ID0_URL at id0 and GATEWAY_APPS at your apps
+cargo run -p gateway-server
+# open http://localhost:8099
 ```
 
-Then build your app. Pull shared plumbing from [0-libs](https://github.com/forkable-co/0-libs)
-(`zero-tenant`, `zero-auth`, …) rather than reinventing auth/tenancy — see the standards’ *Shared code* rule.
+## Config (environment)
+
+| Var | Meaning |
+|-----|---------|
+| `ID0_URL` | base URL of the id0 service (server-to-server) |
+| `GATEWAY_APPS` | JSON array of `{key,name,url}` — the deployment's apps |
+| `BIND_ADDR` | default `127.0.0.1:8099` |
+| `ASSETS_DIR` | the vendored `@0/ui` styles (default `assets`) |
+| `SECURE_COOKIES` | `1` behind HTTPS |
+
+## Deploy
+
+Via the suite umbrella chart, or on its own — see [`RELEASING.md`](RELEASING.md).
 
 MPL-2.0.
