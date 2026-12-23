@@ -1,0 +1,19 @@
+The forkable suite gateway {{ .Chart.AppVersion }} is deploying.
+
+It fronts these apps (shown to a user if their org is entitled):
+{{- range .Values.gateway.apps }}
+  - {{ .name }} ({{ .key }}) -> {{ .url }}
+{{- end }}
+
+Each app above must be an id0 client (ID0_JWKS_JSON set) so it accepts the
+gateway's /enter?token= hand-in.
+
+Reach the gateway:
+{{- if .Values.ingress.enabled }}
+  http(s)://{{ (first .Values.ingress.hosts).host }}/
+{{- else }}
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "gateway.fullname" . }} {{ .Values.service.port }}:{{ .Values.service.port }}
+  then open http://localhost:{{ .Values.service.port }}/
+{{- end }}
+
+Note: sessions are in-memory (per-pod). Keep replicaCount=1, or add sticky sessions.

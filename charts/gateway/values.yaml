@@ -1,0 +1,63 @@
+# Default values for the forkable suite gateway.
+
+image:
+  repository: ghcr.io/forkable-co/gateway
+  tag: ""
+  pullPolicy: IfNotPresent
+
+replicaCount: 1
+# Sessions are in-memory (per-pod). Keep replicaCount: 1 unless you add sticky
+# sessions at the ingress (or a shared session store lands).
+
+service:
+  type: ClusterIP
+  port: 8099
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  hosts:
+    - host: suite.local
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+
+# --- Gateway config -------------------------------------------------------------
+gateway:
+  # Base URL of the id0 identity service (in-cluster service URL is typical).
+  id0Url: ""   # REQUIRED, e.g. http://id0:8099
+  # The apps this deployment offers, as they appear in the switcher. The switcher
+  # shows the intersection of these and the signed-in org's id0 entitlements.
+  # Each app must be an id0 client and reachable by the browser at its `url`.
+  apps: []
+  #  - key: grid0
+  #    name: grid0
+  #    url: https://grid.example.org
+  #  - key: word0
+  #    name: word0
+  #    url: https://word.example.org
+  # Set true behind HTTPS so the session cookie is marked Secure.
+  secureCookies: false
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    memory: 256Mi
+
+podSecurityContext:
+  fsGroup: 10001
+securityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: ["ALL"]
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
