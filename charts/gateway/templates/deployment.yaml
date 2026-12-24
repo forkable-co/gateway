@@ -40,6 +40,13 @@ spec:
               value: {{ required "gateway.apps is required (at least one app)" .Values.gateway.apps | toJson | quote }}
             - name: SECURE_COOKIES
               value: {{ .Values.gateway.secureCookies | quote }}
+            {{- if .Values.gateway.id0Url }}
+            # Enables the admin UI (/admin), proxying to id0 with the caller's token.
+            - name: ID0_URL
+              value: {{ .Values.gateway.id0Url | quote }}
+            - name: ID0_ADMIN_ROLE
+              value: {{ .Values.gateway.adminRole | default "suite-admin" | quote }}
+            {{- end }}
           readinessProbe:
             httpGet:
               path: /health
