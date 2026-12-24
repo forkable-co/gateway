@@ -30,8 +30,12 @@ spec:
               value: "0.0.0.0:8099"
             - name: ASSETS_DIR
               value: /app/assets
-            - name: ID0_URL
-              value: {{ required "gateway.id0Url is required" .Values.gateway.id0Url | quote }}
+            - name: OIDC_ISSUER
+              value: {{ required "gateway.oidc.issuer is required" .Values.gateway.oidc.issuer | quote }}
+            - name: OIDC_CLIENT_ID
+              value: {{ .Values.gateway.oidc.clientId | quote }}
+            - name: OIDC_REDIRECT_URL
+              value: {{ required "gateway.oidc.redirectUrl is required" .Values.gateway.oidc.redirectUrl | quote }}
             - name: GATEWAY_APPS
               value: {{ required "gateway.apps is required (at least one app)" .Values.gateway.apps | toJson | quote }}
             - name: SECURE_COOKIES

@@ -1,9 +1,9 @@
-//! The gateway's two pages: the sign-in form and the portal (the `@0/ui` shell +
-//! an iframe showing the selected app). Server-rendered HTML; the shell uses the
-//! real `@0/ui` styles served from `/assets`.
+//! The gateway's pages: a small message/landing page (sign-in happens at Keycloak)
+//! and the portal (the `@0/ui` shell + an iframe showing the selected app).
+//! Server-rendered HTML; the shell uses the real `@0/ui` styles served from `/assets`.
 
 use crate::config::App;
-use crate::id0_client::Session;
+use crate::oidc::Session;
 
 fn esc(s: &str) -> String {
     s.replace('&', "&amp;")
@@ -17,27 +17,21 @@ fn badge(name: &str) -> String {
     if b.is_empty() { "0".into() } else { b.to_lowercase() }
 }
 
-pub fn login_page(error: &str) -> String {
-    let err = if error.is_empty() {
-        String::new()
-    } else {
-        format!(r#"<div class="err">{}</div>"#, esc(error))
-    };
+/// A small centred page carrying a message, with a button that (re)starts sign-in at
+/// Keycloak. Used for errors and the "not entitled" case; the happy path redirects
+/// straight to Keycloak.
+pub fn message_page(message: &str) -> String {
     format!(
-        r#"<!doctype html><html><head><meta charset="utf-8"><title>forkable suite — sign in</title>
+        r#"<!doctype html><html><head><meta charset="utf-8"><title>forkable suite</title>
 <link rel="stylesheet" href="/assets/tokens.css"><link rel="stylesheet" href="/assets/ui.css">
 <style>body{{font-family:var(--font-sans);background:var(--bg);color:var(--ink);display:grid;place-items:center;height:100vh;margin:0}}
-.card{{background:var(--surface);border:1px solid var(--line-strong);border-radius:var(--r-lg);box-shadow:var(--shadow-lg);padding:28px;width:320px}}
+.card{{background:var(--surface);border:1px solid var(--line-strong);border-radius:var(--r-lg);box-shadow:var(--shadow-lg);padding:28px;width:320px;text-align:center}}
 h1{{font-size:18px;margin:0 0 4px}}.sub{{color:var(--muted);font-size:13px;margin:0 0 18px}}
-label{{display:block;font-size:12px;color:var(--muted);margin:10px 0 4px}}
-input{{width:100%;box-sizing:border-box;padding:9px 11px;font:inherit;border:1px solid var(--line-strong);border-radius:var(--r-sm);background:var(--surface);color:var(--ink)}}
-button{{margin-top:16px;width:100%;padding:10px;border:0;border-radius:var(--r-sm);background:var(--accent);color:var(--on-accent);font:inherit;font-weight:600;cursor:pointer}}
-.err{{color:var(--danger);font-size:12.5px;margin-top:10px}}</style></head>
-<body><form class="card" method="post" action="/login">
-<h1>forkable suite</h1><p class="sub">One sign-in for every product.</p>
-<label>Email</label><input name="email" type="email" autofocus>
-<label>Password</label><input name="password" type="password">
-<button type="submit">Sign in</button>{err}</form></body></html>"#,
+a.btn{{display:inline-block;margin-top:6px;padding:10px 18px;border:0;border-radius:var(--r-sm);background:var(--accent);color:var(--on-accent);font:inherit;font-weight:600;text-decoration:none;cursor:pointer}}</style></head>
+<body><div class="card">
+<h1>forkable suite</h1><p class="sub">{msg}</p>
+<a class="btn" href="/login">Sign in</a></div></body></html>"#,
+        msg = esc(message),
     )
 }
 

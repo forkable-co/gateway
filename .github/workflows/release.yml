@@ -73,7 +73,8 @@ jobs:
       - name: Lint
         run: |
           helm lint charts/gateway \
-            --set gateway.id0Url=http://id0 \
+            --set gateway.oidc.issuer=http://kc/realms/forkable \
+            --set gateway.oidc.redirectUrl=http://suite/auth/callback \
             --set-json 'gateway.apps=[{"key":"grid0","name":"grid0","url":"http://grid0"}]'
       - name: Package
         run: |

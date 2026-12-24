@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-description = "forkable suite gateway: one sign-in (id0) + the cross-product shell, fronting a deployment's apps."
+description = "forkable suite gateway: one sign-in (OIDC to Keycloak) + the cross-product shell, fronting a deployment's apps."
 
 [[bin]]
 name = "gateway-server"
@@ -21,3 +21,6 @@ anyhow.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 tower-http.workspace = true
+sha2.workspace = true
+base64.workspace = true
+rand.workspace = true

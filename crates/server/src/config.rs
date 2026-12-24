@@ -5,21 +5,32 @@ use serde::Deserialize;
 /// One product reachable from this deployment, as it appears in the app switcher.
 #[derive(Clone, Deserialize)]
 pub struct App {
-    /// Product key, matching id0 entitlements, e.g. "grid0".
+    /// Product key, matching the org's entitlements, e.g. "grid0".
     pub key: String,
     /// Display name in the switcher.
     pub name: String,
     /// Where the browser reaches this app, e.g. "https://grid.acme.app". The gateway
-    /// loads it in an iframe via `{url}/enter?token=…`, so the app must be an id0
-    /// client (ID0_JWKS_JSON set).
+    /// loads it in an iframe via `{url}/enter?token=…`, so the app must validate the
+    /// Keycloak token against the realm's JWKS.
     pub url: String,
+}
+
+/// OIDC client settings for the gateway's sign-in against Keycloak.
+pub struct Oidc {
+    /// The realm issuer, e.g. "https://id.acme.app/realms/forkable". Browser-reachable:
+    /// the gateway both redirects the browser here and exchanges the code here, and it
+    /// must equal the token `iss`. `/.well-known/openid-configuration` is read from it.
+    pub issuer: String,
+    /// The public OIDC client id (the realm's `suite` client; PKCE, no secret).
+    pub client_id: String,
+    /// This gateway's callback URL, e.g. "https://suite.acme.app/auth/callback".
+    pub redirect_url: String,
 }
 
 /// Server configuration.
 pub struct Config {
     pub bind_addr: String,
-    /// Base URL of the id0 identity service (server-to-server), e.g. "http://id0:8099".
-    pub id0_url: String,
+    pub oidc: Oidc,
     /// The products this deployment offers. The switcher shows the intersection of
     /// these and the signed-in org's entitlements.
     pub apps: Vec<App>,
@@ -29,6 +40,9 @@ pub struct Config {
 
 impl Config {
     pub fn from_env() -> anyhow::Result<Self> {
+        let req = |k: &str| -> anyhow::Result<String> {
+            std::env::var(k).map_err(|_| anyhow::anyhow!("{k} must be set"))
+        };
         let apps_json = std::env::var("GATEWAY_APPS")
             .map_err(|_| anyhow::anyhow!("GATEWAY_APPS must be set (JSON array of {{key,name,url}})"))?;
         let apps: Vec<App> = serde_json::from_str(&apps_json)
@@ -37,10 +51,11 @@ impl Config {
 
         Ok(Self {
             bind_addr: std::env::var("BIND_ADDR").unwrap_or_else(|_| "127.0.0.1:8099".to_string()),
-            id0_url: std::env::var("ID0_URL")
-                .map_err(|_| anyhow::anyhow!("ID0_URL must be set (the id0 service base URL)"))?
-                .trim_end_matches('/')
-                .to_string(),
+            oidc: Oidc {
+                issuer: req("OIDC_ISSUER")?.trim_end_matches('/').to_string(),
+                client_id: std::env::var("OIDC_CLIENT_ID").unwrap_or_else(|_| "suite".to_string()),
+                redirect_url: req("OIDC_REDIRECT_URL")?,
+            },
             apps,
             secure_cookies: std::env::var("SECURE_COOKIES")
                 .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
