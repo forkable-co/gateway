@@ -183,7 +183,7 @@ fn decode_claims(token: &str) -> anyhow::Result<Claims> {
 }
 
 /// Minimal percent-encoding for query values (RFC 3986 unreserved kept).
-fn urlenc(s: &str) -> String {
+pub(crate) fn urlenc(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for b in s.bytes() {
         match b {
