@@ -17,10 +17,11 @@ use std::sync::Arc;
 
 use anyhow::Context;
 use axum::Router;
+use axum::body::Bytes;
 use axum::extract::{Query, State};
-use axum::http::StatusCode;
+use axum::http::{Method, StatusCode, Uri, header};
 use axum::response::{Html, IntoResponse, Redirect, Response};
-use axum::routing::{get, post};
+use axum::routing::{any, get, post};
 use serde::Deserialize;
 use tower_http::services::ServeDir;
 use tower_sessions::{MemoryStore, Session, SessionManagerLayer};
@@ -36,6 +37,7 @@ const S_STATE: &str = "oidc_state";
 struct AppState {
     cfg: Arc<Config>,
     endpoints: Arc<Endpoints>,
+    http: reqwest::Client,
 }
 
 #[tokio::main]
@@ -64,14 +66,22 @@ async fn main() -> anyhow::Result<()> {
     let bind = cfg.bind_addr.clone();
 
     let sessions = SessionManagerLayer::new(MemoryStore::default()).with_secure(secure);
-    let state = AppState { cfg, endpoints };
+    let admin_on = cfg.id0_url.is_some();
+    let state = AppState { cfg, endpoints, http: reqwest::Client::new() };
 
-    let app = Router::new()
+    let mut app = Router::new()
         .route("/health", get(|| async { "ok" }))
         .route("/login", get(login))
         .route("/auth/callback", get(callback))
         .route("/logout", post(logout))
-        .route("/", get(portal))
+        .route("/", get(portal));
+    if admin_on {
+        tracing::info!("admin UI enabled at /admin (proxying to id0)");
+        app = app
+            .route("/admin", get(admin_page))
+            .route("/admin/api/{*path}", any(admin_api));
+    }
+    let app = app
         .nest_service("/assets", ServeDir::new(assets_dir))
         .layer(sessions)
         .with_state(state);
@@ -190,4 +200,71 @@ async fn portal(State(state): State<AppState>, session: Session) -> Response {
             .into_response();
     }
     Html(portal::portal_page(&user, &apps)).into_response()
+}
+
+/// The admin UI (suite-admins only). It drives id0 through the `/admin/api/*` proxy.
+async fn admin_page(State(state): State<AppState>, session: Session) -> Response {
+    match admin_caller(&session, &state.cfg.admin_role).await {
+        Ok(_) => Html(portal::admin_page()).into_response(),
+        Err(r) => r,
+    }
+}
+
+/// Reverse-proxy `/admin/api/<path>` to `{id0_url}/<path>`, attaching the caller's
+/// Keycloak token. id0 enforces the suite-admin role itself; the gateway also gates
+/// here so the admin page's calls fail cleanly for non-admins.
+async fn admin_api(
+    State(state): State<AppState>,
+    session: Session,
+    method: Method,
+    uri: Uri,
+    body: Bytes,
+) -> Response {
+    let user = match admin_caller(&session, &state.cfg.admin_role).await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    let Some(id0) = state.cfg.id0_url.as_deref() else {
+        return (StatusCode::NOT_FOUND, "admin not configured").into_response();
+    };
+    // Path after "/admin/api" (+ keep the query string).
+    let path = uri.path().strip_prefix("/admin/api").unwrap_or("");
+    let query = uri.query().map(|q| format!("?{q}")).unwrap_or_default();
+    let target = format!("{id0}{path}{query}");
+
+    let mut rb = state.http.request(method, &target).bearer_auth(&user.token);
+    if !body.is_empty() {
+        rb = rb.header(header::CONTENT_TYPE, "application/json").body(body);
+    }
+    match rb.send().await {
+        Ok(resp) => {
+            let status = StatusCode::from_u16(resp.status().as_u16())
+                .unwrap_or(StatusCode::BAD_GATEWAY);
+            let ct = resp
+                .headers()
+                .get(reqwest::header::CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or("application/json")
+                .to_string();
+            let bytes = resp.bytes().await.unwrap_or_default();
+            ([(header::CONTENT_TYPE, ct)], (status, bytes)).into_response()
+        }
+        Err(e) => {
+            tracing::warn!("admin proxy to id0 failed: {e}");
+            (StatusCode::BAD_GATEWAY, "identity service unreachable").into_response()
+        }
+    }
+}
+
+/// Require a signed-in caller holding the admin role; otherwise an error response
+/// (redirect to sign-in when not signed in, 403 when signed in without the role).
+/// id0 also enforces the role on every call — this is defence in depth + clean UX.
+async fn admin_caller(session: &Session, admin_role: &str) -> Result<UserSession, Response> {
+    let Some(user): Option<UserSession> = session.get(S_USER).await.unwrap_or(None) else {
+        return Err(Redirect::to("/login").into_response());
+    };
+    if !user.roles.iter().any(|r| r == admin_role) {
+        return Err((StatusCode::FORBIDDEN, "admin access required").into_response());
+    }
+    Ok(user)
 }

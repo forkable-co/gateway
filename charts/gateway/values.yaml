@@ -44,6 +44,11 @@ gateway:
   #    url: https://word.example.org
   # Set true behind HTTPS so the session cookie is marked Secure.
   secureCookies: false
+  # id0's in-cluster URL. When set, the gateway serves the admin UI at /admin and
+  # proxies its calls to id0 (with the caller's token). Leave empty to disable.
+  id0Url: ""
+  # The realm role required to use the admin UI.
+  adminRole: suite-admin
 
 resources:
   requests:

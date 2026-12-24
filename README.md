@@ -47,6 +47,8 @@ cargo run -p gateway-server
 | `OIDC_CLIENT_ID` | the public OIDC client (default `suite`) |
 | `OIDC_REDIRECT_URL` | this gateway's callback, e.g. `https://suite.example.org/auth/callback` |
 | `GATEWAY_APPS` | JSON array of `{key,name,url}` — the deployment's apps |
+| `ID0_URL` | id0's in-cluster URL; when set, the gateway serves the admin UI at `/admin` (proxying to id0 with the caller's token) |
+| `ID0_ADMIN_ROLE` | realm role required for `/admin` (default `suite-admin`) |
 | `BIND_ADDR` | default `127.0.0.1:8099` |
 | `ASSETS_DIR` | the vendored `@0/ui` styles (default `assets`) |
 | `SECURE_COOKIES` | `1` behind HTTPS |

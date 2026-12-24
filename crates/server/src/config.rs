@@ -36,6 +36,11 @@ pub struct Config {
     pub apps: Vec<App>,
     /// Mark the session cookie `Secure` (set in production behind HTTPS).
     pub secure_cookies: bool,
+    /// id0's in-cluster base URL (server-to-server), e.g. `http://id0:8099`. When set,
+    /// the gateway serves the admin UI (`/admin`) and proxies its calls to id0.
+    pub id0_url: Option<String>,
+    /// The realm role a caller must hold to use the admin UI.
+    pub admin_role: String,
 }
 
 impl Config {
@@ -60,6 +65,11 @@ impl Config {
             secure_cookies: std::env::var("SECURE_COOKIES")
                 .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
                 .unwrap_or(false),
+            id0_url: std::env::var("ID0_URL")
+                .ok()
+                .filter(|s| !s.is_empty())
+                .map(|s| s.trim_end_matches('/').to_string()),
+            admin_role: std::env::var("ID0_ADMIN_ROLE").unwrap_or_else(|_| "suite-admin".to_string()),
         })
     }
 }

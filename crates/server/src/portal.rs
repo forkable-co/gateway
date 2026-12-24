@@ -119,3 +119,63 @@ document.querySelectorAll('.ui-apps-item').forEach(el=>el.onclick=(e)=>{{e.preve
         org = esc(s.org.get(..8).unwrap_or(&s.org)),
     )
 }
+
+/// The suite admin UI — a self-contained page that drives id0 through the gateway's
+/// `/admin/api/*` proxy (orgs, entitlements, members). Suite-admins only.
+pub fn admin_page() -> String {
+    // Raw string: the embedded JS/CSS use plenty of braces, so no format! here.
+    r##"<!doctype html><html><head><meta charset="utf-8"><title>forkable suite — admin</title>
+<link rel="stylesheet" href="/assets/tokens.css"><link rel="stylesheet" href="/assets/ui.css">
+<style>
+body{font-family:var(--font-sans);background:var(--bg);color:var(--ink);margin:0}
+header{padding:14px 20px;border-bottom:1px solid var(--line);font-weight:600}
+.wrap{display:grid;grid-template-columns:320px 1fr;gap:0;height:calc(100vh - 51px)}
+.col{padding:18px;overflow:auto}.col.left{border-right:1px solid var(--line)}
+h2{font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);margin:0 0 10px}
+.org{padding:9px 11px;border:1px solid var(--line);border-radius:var(--r-sm);margin-bottom:7px;cursor:pointer;background:var(--surface)}
+.org.sel{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.org b{display:block}.org span{color:var(--muted);font-size:12px}
+label{display:block;font-size:12px;color:var(--muted);margin:10px 0 4px}
+input{width:100%;box-sizing:border-box;padding:8px 10px;font:inherit;border:1px solid var(--line-strong);border-radius:var(--r-sm);background:var(--surface);color:var(--ink)}
+button{margin-top:12px;padding:8px 14px;border:0;border-radius:var(--r-sm);background:var(--accent);color:var(--on-accent);font:inherit;font-weight:600;cursor:pointer}
+table{width:100%;border-collapse:collapse;margin-top:8px}td,th{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);font-size:13px}
+.msg{margin-top:10px;font-size:12.5px}.err{color:var(--danger)}.ok{color:var(--muted)}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-md);padding:16px;margin-bottom:16px}
+</style></head>
+<body>
+<header>forkable suite — admin · <a href="/" style="font-weight:400;font-size:13px">← back to apps</a></header>
+<div class="wrap">
+  <div class="col left">
+    <h2>Organisations</h2>
+    <div id="orgs"></div>
+    <div class="card" style="margin-top:14px">
+      <h2>New organisation</h2>
+      <label>Name</label><input id="n-name" placeholder="Acme Inc">
+      <label>Entitlements (comma-separated)</label><input id="n-ent" placeholder="grid0, word0">
+      <button onclick="createOrg()">Create</button>
+      <div id="n-msg" class="msg"></div>
+    </div>
+  </div>
+  <div class="col" id="detail"><p class="ok">Select an organisation.</p></div>
+</div>
+<script>
+const api=(m,p,b)=>fetch('/admin/api'+p,{method:m,headers:b?{'content-type':'application/json'}:{},body:b?JSON.stringify(b):undefined}).then(async r=>{const t=await r.text();let j;try{j=t?JSON.parse(t):null}catch(e){j=t}if(!r.ok)throw (j&&j.error)||('HTTP '+r.status);return j});
+let sel=null;
+async function loadOrgs(){try{const os=await api('GET','/v1/orgs');const el=document.getElementById('orgs');el.innerHTML='';os.forEach(o=>{const d=document.createElement('div');d.className='org'+(sel===o.id?' sel':'');d.onclick=()=>openOrg(o);d.innerHTML='<b></b><span></span>';d.querySelector('b').textContent=o.name;d.querySelector('span').textContent=(o.entitlements||[]).join(', ')||'no products';el.appendChild(d)})}catch(e){document.getElementById('orgs').innerHTML='<p class="err"></p>';document.querySelector('#orgs .err').textContent=e}}
+async function createOrg(){const name=document.getElementById('n-name').value.trim();const ent=document.getElementById('n-ent').value.split(',').map(s=>s.trim()).filter(Boolean);const m=document.getElementById('n-msg');m.textContent='';m.className='msg';try{await api('POST','/v1/orgs',{name,entitlements:ent});document.getElementById('n-name').value='';document.getElementById('n-ent').value='';m.textContent='Created.';loadOrgs()}catch(e){m.className='msg err';m.textContent=e}}
+async function openOrg(o){sel=o.id;loadOrgs();const d=document.getElementById('detail');d.innerHTML='<p class="ok">Loading…</p>';let members=[];try{members=await api('GET','/v1/orgs/'+o.id+'/members')}catch(e){}
+  d.innerHTML=`<div class="card"><h2>${esc(o.name)}</h2>
+    <label>Entitlements (comma-separated)</label><input id="e-ent">
+    <button onclick="saveEnt('${o.id}')">Save entitlements</button><div id="e-msg" class="msg"></div></div>
+    <div class="card"><h2>Members</h2><table id="mtbl"><tr><th>Email</th><th>Name</th></tr></table>
+    <label>Invite by email</label><input id="m-email" placeholder="person@acme.test">
+    <label>Name (optional)</label><input id="m-name">
+    <button onclick="addMember('${o.id}')">Add member</button><div id="m-msg" class="msg"></div></div>`;
+  document.getElementById('e-ent').value=(o.entitlements||[]).join(', ');
+  const tbl=document.getElementById('mtbl');members.forEach(m=>{const r=tbl.insertRow();r.insertCell().textContent=m.email||'';r.insertCell().textContent=m.name||''});}
+async function saveEnt(id){const ent=document.getElementById('e-ent').value.split(',').map(s=>s.trim()).filter(Boolean);const m=document.getElementById('e-msg');m.textContent='';m.className='msg';try{const o=await api('PUT','/v1/orgs/'+id+'/entitlements',{entitlements:ent});m.textContent='Saved.';loadOrgs();}catch(e){m.className='msg err';m.textContent=e}}
+async function addMember(id){const email=document.getElementById('m-email').value.trim();const name=document.getElementById('m-name').value.trim();const m=document.getElementById('m-msg');m.textContent='';m.className='msg';try{await api('POST','/v1/orgs/'+id+'/members',{email,name:name||undefined});m.textContent='Added.';openOrg({id,name:document.querySelector('#detail h2').textContent,entitlements:document.getElementById('e-ent').value.split(',').map(s=>s.trim()).filter(Boolean)})}catch(e){m.className='msg err';m.textContent=e}}
+function esc(s){const d=document.createElement('div');d.textContent=s;return d.innerHTML}
+loadOrgs();
+</script></body></html>"##.to_string()
+}
