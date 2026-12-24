@@ -205,7 +205,7 @@ async fn portal(State(state): State<AppState>, session: Session) -> Response {
 /// The admin UI (suite-admins only). It drives id0 through the `/admin/api/*` proxy.
 async fn admin_page(State(state): State<AppState>, session: Session) -> Response {
     match admin_caller(&session, &state.cfg.admin_role).await {
-        Ok(_) => Html(portal::admin_page()).into_response(),
+        Ok(user) => Html(portal::admin_page(&user)).into_response(),
         Err(r) => r,
     }
 }
