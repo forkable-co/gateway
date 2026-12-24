@@ -129,12 +129,15 @@ pub async fn exchange(
         .json()
         .await?;
     let claims = decode_claims(&resp.access_token)?;
+    // The caller's org + its entitlements come from the Keycloak Organization claim
+    // (one org per user in the suite model; if several, take the first).
+    let org = claims.organization.into_values().next();
     Ok(Session {
         token: resp.access_token,
         name: claims.name.unwrap_or_default(),
         email: claims.email.unwrap_or_default(),
-        org: claims.org.unwrap_or_default(),
-        products: claims.entitlements,
+        org: org.as_ref().map(|o| o.id.clone()).unwrap_or_default(),
+        products: org.map(|o| o.entitlements).unwrap_or_default(),
     })
 }
 
@@ -144,8 +147,14 @@ struct Claims {
     name: Option<String>,
     #[serde(default)]
     email: Option<String>,
+    /// Keycloak Organization membership: `{ "<alias>": { id, entitlements } }`.
     #[serde(default)]
-    org: Option<String>,
+    organization: std::collections::HashMap<String, OrgClaim>,
+}
+
+#[derive(Deserialize)]
+struct OrgClaim {
+    id: String,
     #[serde(default)]
     entitlements: Vec<String>,
 }
