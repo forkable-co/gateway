@@ -27,11 +27,23 @@ use tower_http::services::ServeDir;
 use tower_sessions::{MemoryStore, Session, SessionManagerLayer};
 
 use crate::config::Config;
-use crate::oidc::{Endpoints, Session as UserSession};
+use crate::oidc::{urlenc, Endpoints, Session as UserSession};
 
 const S_USER: &str = "user";
 const S_VERIFIER: &str = "pkce_verifier";
 const S_STATE: &str = "oidc_state";
+const S_RETURN: &str = "oidc_return";
+
+/// Sanitise a post-login redirect target: only a same-site relative path is allowed,
+/// never an absolute or protocol-relative URL, so a crafted `?rd=` cannot turn sign-in
+/// into an open redirect. Returns the path only when it is safe.
+fn safe_return(rd: &str) -> Option<String> {
+    if rd.starts_with('/') && !rd.starts_with("//") && !rd.starts_with("/\\") {
+        Some(rd.to_string())
+    } else {
+        None
+    }
+}
 
 #[derive(Clone)]
 struct AppState {
@@ -94,9 +106,19 @@ async fn main() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Start sign-in: stash a fresh PKCE verifier + state, then send the browser to
-/// Keycloak's authorization endpoint.
-async fn login(State(state): State<AppState>, session: Session) -> Response {
+#[derive(Deserialize)]
+struct LoginQuery {
+    /// Where to send the browser after a successful sign-in (a same-site relative path).
+    rd: Option<String>,
+}
+
+/// Start sign-in: stash a fresh PKCE verifier + state (and any return target), then
+/// send the browser to Keycloak's authorization endpoint.
+async fn login(
+    State(state): State<AppState>,
+    session: Session,
+    Query(q): Query<LoginQuery>,
+) -> Response {
     let start = oidc::begin(
         &state.endpoints,
         &state.cfg.oidc.client_id,
@@ -106,6 +128,14 @@ async fn login(State(state): State<AppState>, session: Session) -> Response {
         || session.insert(S_STATE, &start.state).await.is_err()
     {
         return (StatusCode::INTERNAL_SERVER_ERROR, "session error").into_response();
+    }
+    match q.rd.as_deref().and_then(safe_return) {
+        Some(rd) => {
+            let _ = session.insert(S_RETURN, rd).await;
+        }
+        None => {
+            let _ = session.remove::<String>(S_RETURN).await;
+        }
     }
     Redirect::to(&start.url).into_response()
 }
@@ -154,7 +184,14 @@ async fn callback(
             if session.insert(S_USER, &user).await.is_err() {
                 return (StatusCode::INTERNAL_SERVER_ERROR, "session error").into_response();
             }
-            Redirect::to("/").into_response()
+            // Return to the page the sign-in started from, re-validated on the way out.
+            let rd: Option<String> = session.get(S_RETURN).await.unwrap_or(None);
+            let _ = session.remove::<String>(S_RETURN).await;
+            let dest = rd
+                .as_deref()
+                .and_then(safe_return)
+                .unwrap_or_else(|| "/".to_string());
+            Redirect::to(&dest).into_response()
         }
         Err(e) => {
             tracing::warn!("OIDC token exchange failed: {e:#}");
@@ -204,7 +241,7 @@ async fn portal(State(state): State<AppState>, session: Session) -> Response {
 
 /// The admin UI (suite-admins only). It drives id0 through the `/admin/api/*` proxy.
 async fn admin_page(State(state): State<AppState>, session: Session) -> Response {
-    match admin_caller(&session, &state.cfg.admin_role).await {
+    match admin_caller(&session, &state.cfg.admin_role, "/admin").await {
         Ok(user) => Html(portal::admin_page(&user)).into_response(),
         Err(r) => r,
     }
@@ -220,7 +257,7 @@ async fn admin_api(
     uri: Uri,
     body: Bytes,
 ) -> Response {
-    let user = match admin_caller(&session, &state.cfg.admin_role).await {
+    let user = match admin_caller(&session, &state.cfg.admin_role, "/admin").await {
         Ok(u) => u,
         Err(r) => return r,
     };
@@ -259,12 +296,52 @@ async fn admin_api(
 /// Require a signed-in caller holding the admin role; otherwise an error response
 /// (redirect to sign-in when not signed in, 403 when signed in without the role).
 /// id0 also enforces the role on every call — this is defence in depth + clean UX.
-async fn admin_caller(session: &Session, admin_role: &str) -> Result<UserSession, Response> {
+async fn admin_caller(
+    session: &Session,
+    admin_role: &str,
+    return_to: &str,
+) -> Result<UserSession, Response> {
     let Some(user): Option<UserSession> = session.get(S_USER).await.unwrap_or(None) else {
-        return Err(Redirect::to("/login").into_response());
+        let login = match safe_return(return_to) {
+            Some(rd) => format!("/login?rd={}", urlenc(&rd)),
+            None => "/login".to_string(),
+        };
+        return Err(Redirect::to(&login).into_response());
     };
     if !user.roles.iter().any(|r| r == admin_role) {
         return Err((StatusCode::FORBIDDEN, "admin access required").into_response());
     }
     Ok(user)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::safe_return;
+
+    #[test]
+    fn accepts_same_site_relative_paths() {
+        assert_eq!(safe_return("/admin").as_deref(), Some("/admin"));
+        assert_eq!(safe_return("/").as_deref(), Some("/"));
+        assert_eq!(
+            safe_return("/admin?tab=orgs").as_deref(),
+            Some("/admin?tab=orgs")
+        );
+    }
+
+    #[test]
+    fn rejects_open_redirect_targets() {
+        // Absolute URLs, protocol-relative, backslash tricks, and non-rooted paths
+        // must never be honoured as a post-login destination.
+        for bad in [
+            "https://evil.test/",
+            "//evil.test/",
+            "/\\evil.test",
+            "http://evil.test",
+            "evil.test",
+            "admin",
+            "",
+        ] {
+            assert_eq!(safe_return(bad), None, "{bad:?} should be rejected");
+        }
+    }
 }
