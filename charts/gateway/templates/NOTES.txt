@@ -5,8 +5,8 @@ It fronts these apps (shown to a user if their org is entitled):
   - {{ .name }} ({{ .key }}) -> {{ .url }}
 {{- end }}
 
-Each app above must be an id0 client (ID0_JWKS_JSON set) so it accepts the
-gateway's /enter?token= hand-in.
+Sign-in is OIDC against Keycloak ({{ .Values.gateway.oidc.issuer }}). Each app above
+validates the Keycloak token the gateway hands it via /enter?token=.
 
 Reach the gateway:
 {{- if .Values.ingress.enabled }}

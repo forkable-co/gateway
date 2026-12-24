@@ -26,11 +26,15 @@ ingress:
 
 # --- Gateway config -------------------------------------------------------------
 gateway:
-  # Base URL of the id0 identity service (in-cluster service URL is typical).
-  id0Url: ""   # REQUIRED, e.g. http://id0:8099
+  # OIDC sign-in against Keycloak (authorization-code + PKCE; the public `suite`
+  # client). The issuer must be browser-reachable and equal the token `iss`.
+  oidc:
+    issuer: ""      # REQUIRED, e.g. https://id.example.org/realms/forkable
+    clientId: suite
+    redirectUrl: "" # REQUIRED, this gateway's callback, e.g. https://suite.example.org/auth/callback
   # The apps this deployment offers, as they appear in the switcher. The switcher
-  # shows the intersection of these and the signed-in org's id0 entitlements.
-  # Each app must be an id0 client and reachable by the browser at its `url`.
+  # shows the intersection of these and the signed-in org's entitlements. Each app
+  # validates the Keycloak token and is reachable by the browser at its `url`.
   apps: []
   #  - key: grid0
   #    name: grid0

@@ -63,25 +63,31 @@ database/migrations, tests, releases, naming/routes, dependency pins, i18n or ac
 ## This repository — gateway
 
 The **forkable suite gateway**: one sign-in and the cross-product shell, fronting a
-deployment's apps. The browser only talks to the gateway; it signs in to **id0**
-server-side, holds the token in the user's session, renders the `@0/ui` shell, and
-loads each deployed app in an iframe via that app's `/enter?token=…` endpoint. The
-app switcher shows the intersection of the deployment's apps and the org's id0
-entitlements. See 0-contrib `docs/platform-identity-and-shell.md`.
+deployment's apps. The browser only talks to the gateway and Keycloak; the gateway
+runs the **OIDC authorization-code flow (PKCE)** against Keycloak, holds the access
+token in the user's session, renders the `@0/ui` shell, and loads each deployed app
+in an iframe via that app's `/enter?token=…` endpoint. The app switcher shows the
+intersection of the deployment's apps and the org's entitlements (from the token).
+See 0-contrib `docs/identity-architecture.md`.
 
 **Stack.** Rust backend only (`crates/server`: Axum). No database and no tenant data
-of its own — it is a thin front door. `reqwest` calls id0's HTTP API; sessions are
-in-memory (`tower-sessions` `MemoryStore`). The `@0/ui` shell styles are vendored
-into `assets/` (the gateway serves a static shell, so it can't import the React
-package); keep them in sync with `@0/ui`.
+of its own — it is a thin front door. `reqwest` runs the OIDC code exchange; sessions
+are in-memory (`tower-sessions` `MemoryStore`). PKCE uses `sha2`/`base64`/`rand`. The
+`@0/ui` shell styles are vendored into `assets/` (the gateway serves a static shell,
+so it can't import the React package); keep them in sync with `@0/ui`.
 
 **Conventions.**
 - The gateway stores **no tenant data** and connects to no database, so the RLS /
   `zero-tenant` rules don't apply here — but it also must never become a place that
-  holds app data. Its only state is the per-user session (the id0 token + profile).
-- It trusts **id0** as the identity authority; it performs no auth of its own beyond
-  relaying credentials to id0 over a server-to-server call.
-- Deployment config (`ID0_URL`, `GATEWAY_APPS`) comes from the environment.
+  holds app data. Its only state is the per-user session (the Keycloak token + the
+  claims it carries) plus the transient PKCE verifier/state during sign-in.
+- Keycloak is the identity authority; the gateway performs **no auth of its own** —
+  it only runs the OIDC flow and validates the `state`/PKCE on the callback. It does
+  not handle passwords (Keycloak does).
+- The gateway decodes the token's claims for the shell but does **not** verify its
+  signature — each app does that against the realm JWKS.
+- Deployment config (`OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_REDIRECT_URL`,
+  `GATEWAY_APPS`) comes from the environment.
 
 **Commands.**
 - `cargo clippy --all-targets -- -D warnings` · `cargo test`.
