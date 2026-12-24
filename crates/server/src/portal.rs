@@ -35,7 +35,14 @@ a.btn{{display:inline-block;margin-top:6px;padding:10px 18px;border:0;border-rad
     )
 }
 
-pub fn portal_page(s: &Session, apps: &[&App]) -> String {
+pub fn portal_page(s: &Session, apps: &[&App], is_admin: bool) -> String {
+    // Suite-admins get an entry into the admin console; everyone else never sees it.
+    let admin_item = if is_admin {
+        r#"<a class="ui-usermenu-item" href="/admin" style="display:block;text-decoration:none">Admin console</a>
+          <div class="ui-usermenu-sep"></div>"#
+    } else {
+        ""
+    };
     let current = apps.first().map(|a| a.key.as_str()).unwrap_or("");
     let current_name = apps.first().map(|a| a.name.as_str()).unwrap_or("");
     let current_url = apps.first().map(|a| a.url.as_str()).unwrap_or("about:blank");
@@ -88,6 +95,7 @@ iframe{{flex:1;border:0;width:100%;background:var(--surface)}}</style></head>
         <div class="ui-usermenu-menu pop hidden" id="userMenu" style="right:0">
           <div class="ui-usermenu-id"><div class="ui-usermenu-id-name">{name}</div><div class="ui-usermenu-id-sub">{email}</div><div class="ui-usermenu-id-org">org {org}</div></div>
           <div class="ui-usermenu-sep"></div>
+          {admin_item}
           <form method="post" action="/logout"><button class="ui-usermenu-item" type="submit" style="width:100%;border:0;background:none;text-align:left;cursor:pointer;font:inherit">Sign out</button></form>
         </div>
       </div>
@@ -108,6 +116,7 @@ document.querySelectorAll('.ui-apps-item').forEach(el=>el.onclick=(e)=>{{e.preve
   appsMenu.classList.add('hidden');}});
 </script></body></html>"#,
         items = items,
+        admin_item = admin_item,
         current_name = esc(current_name),
         current_url = esc(current_url),
         token = esc(&s.token),

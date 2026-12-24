@@ -236,7 +236,11 @@ async fn portal(State(state): State<AppState>, session: Session) -> Response {
         )
             .into_response();
     }
-    Html(portal::portal_page(&user, &apps)).into_response()
+    // The admin console is reachable only when id0 is wired in and the caller holds
+    // the suite-admin role — surface the entry in the shell only then.
+    let is_admin =
+        state.cfg.id0_url.is_some() && user.roles.iter().any(|r| r == &state.cfg.admin_role);
+    Html(portal::portal_page(&user, &apps, is_admin)).into_response()
 }
 
 /// The admin UI (suite-admins only). It drives id0 through the `/admin/api/*` proxy.
