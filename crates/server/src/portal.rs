@@ -51,9 +51,10 @@ pub fn portal_page(s: &Session, apps: &[&App], is_admin: bool) -> String {
         .iter()
         .map(|a| {
             format!(
-                r##"<a class="ui-apps-item{cur}" href="#" data-app="{key}"><span class="ui-apps-badge">{badge}</span><span class="ui-apps-name">{name}</span></a>"##,
+                r##"<a class="ui-apps-item{cur}" href="#" data-app="{key}"><span class="ui-apps-badge" style="background:{accent};color:#fff">{badge}</span><span class="ui-apps-name">{name}</span></a>"##,
                 cur = if a.key == current { " is-current" } else { "" },
                 key = esc(&a.key),
+                accent = esc(a.accent()),
                 badge = badge(&a.name),
                 name = esc(&a.name),
             )

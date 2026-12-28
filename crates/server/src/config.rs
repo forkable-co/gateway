@@ -13,6 +13,30 @@ pub struct App {
     /// loads it in an iframe via `{url}/enter?token=…`, so the app must validate the
     /// Keycloak token against the realm's JWKS.
     pub url: String,
+    /// Optional brand accent (any CSS colour) for this app's tile in the switcher, so
+    /// the apps don't all look alike. Omitted → a built-in colour for known suite
+    /// apps, else the neutral surface. Set per deployment in `GATEWAY_APPS`.
+    #[serde(default)]
+    pub accent: Option<String>,
+}
+
+impl App {
+    /// The tile accent: the explicit `accent`, else a built-in brand colour for the
+    /// known suite apps, else a neutral default.
+    pub fn accent(&self) -> &str {
+        if let Some(a) = &self.accent {
+            return a;
+        }
+        match self.key.as_str() {
+            "word0" => "#2563eb", // blue
+            "grid0" => "#16a34a", // green
+            "pdf0" => "#dc2626",  // red
+            "file0" => "#7c3aed", // violet
+            "plan0" => "#ea580c", // orange
+            "type0" => "#0891b2", // cyan
+            _ => "#64748b",       // slate (neutral fallback)
+        }
+    }
 }
 
 /// OIDC client settings for the gateway's sign-in against Keycloak.
