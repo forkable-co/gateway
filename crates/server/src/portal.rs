@@ -110,11 +110,21 @@ const appsBtn=document.getElementById('appsBtn'),appsMenu=document.getElementByI
 appsBtn.onclick=(e)=>{{e.stopPropagation();userMenu.classList.add('hidden');appsMenu.classList.toggle('hidden')}};
 userBtn.onclick=(e)=>{{e.stopPropagation();appsMenu.classList.add('hidden');userMenu.classList.toggle('hidden')}};
 document.body.onclick=()=>{{appsMenu.classList.add('hidden');userMenu.classList.add('hidden')}};
-document.querySelectorAll('.ui-apps-item').forEach(el=>el.onclick=(e)=>{{e.preventDefault();const a=apps[el.dataset.app];
-  document.getElementById('app').src=a.url+'/enter?token='+encodeURIComponent(token);
+function openApp(key,open){{const a=apps[key];if(!a)return false;
+  let src=a.url+'/enter?token='+encodeURIComponent(token);
+  if(open)src+='&open='+encodeURIComponent(open);
+  document.getElementById('app').src=src;
   document.getElementById('product').textContent=a.name;
-  document.querySelectorAll('.ui-apps-item').forEach(x=>x.classList.toggle('is-current',x===el));
-  appsMenu.classList.add('hidden');}});
+  document.querySelectorAll('.ui-apps-item').forEach(x=>x.classList.toggle('is-current',x.dataset.app===key));
+  appsMenu.classList.add('hidden');return true;}}
+document.querySelectorAll('.ui-apps-item').forEach(el=>el.onclick=(e)=>{{e.preventDefault();openApp(el.dataset.app);}});
+// Cross-app deep-link: an app (in the iframe) asks the shell to open a sibling at a
+// target, e.g. clicking a PDF in file0 -> {{type:'suite:open',app:'pdf0',open:'<id>'}}.
+// Only messages from a known app origin, naming an entitled app, are honoured.
+const appOrigins=new Set(Object.values(apps).map(a=>{{try{{return new URL(a.url).origin}}catch(e){{return null}}}}));
+window.addEventListener('message',(e)=>{{if(!appOrigins.has(e.origin))return;
+  const d=e.data;if(!d||d.type!=='suite:open'||typeof d.app!=='string')return;
+  openApp(d.app,typeof d.open==='string'?d.open:undefined);}});
 </script></body></html>"#,
         items = items,
         admin_item = admin_item,
