@@ -155,20 +155,20 @@ async fn callback(
 ) -> Response {
     if let Some(err) = q.error {
         tracing::warn!("OIDC error from Keycloak: {err}");
-        return (StatusCode::UNAUTHORIZED, Html(portal::message_page("Sign-in was cancelled or failed."))).into_response();
+        return (StatusCode::UNAUTHORIZED, Html(portal::message_page(&state.cfg.brand, "Sign-in was cancelled or failed."))).into_response();
     }
     let (Some(code), Some(cb_state)) = (q.code, q.state) else {
-        return (StatusCode::BAD_REQUEST, Html(portal::message_page("Malformed sign-in response."))).into_response();
+        return (StatusCode::BAD_REQUEST, Html(portal::message_page(&state.cfg.brand, "Malformed sign-in response."))).into_response();
     };
     let want_state: Option<String> = session.get(S_STATE).await.unwrap_or(None);
     let verifier: Option<String> = session.get(S_VERIFIER).await.unwrap_or(None);
     let _ = session.remove::<String>(S_STATE).await;
     let _ = session.remove::<String>(S_VERIFIER).await;
     if want_state.as_deref() != Some(cb_state.as_str()) {
-        return (StatusCode::BAD_REQUEST, Html(portal::message_page("Sign-in state mismatch — please try again."))).into_response();
+        return (StatusCode::BAD_REQUEST, Html(portal::message_page(&state.cfg.brand, "Sign-in state mismatch — please try again."))).into_response();
     }
     let Some(verifier) = verifier else {
-        return (StatusCode::BAD_REQUEST, Html(portal::message_page("Sign-in expired — please try again."))).into_response();
+        return (StatusCode::BAD_REQUEST, Html(portal::message_page(&state.cfg.brand, "Sign-in expired — please try again."))).into_response();
     };
 
     match oidc::exchange(
@@ -195,7 +195,7 @@ async fn callback(
         }
         Err(e) => {
             tracing::warn!("OIDC token exchange failed: {e:#}");
-            (StatusCode::BAD_GATEWAY, Html(portal::message_page("Could not complete sign-in."))).into_response()
+            (StatusCode::BAD_GATEWAY, Html(portal::message_page(&state.cfg.brand, "Could not complete sign-in."))).into_response()
         }
     }
 }
@@ -230,7 +230,7 @@ async fn portal(State(state): State<AppState>, session: Session) -> Response {
     if apps.is_empty() {
         return (
             StatusCode::FORBIDDEN,
-            Html(portal::message_page(
+            Html(portal::message_page(&state.cfg.brand, 
                 "Your organisation isn't entitled to any app in this deployment.",
             )),
         )
@@ -240,13 +240,13 @@ async fn portal(State(state): State<AppState>, session: Session) -> Response {
     // the suite-admin role — surface the entry in the shell only then.
     let is_admin =
         state.cfg.id0_url.is_some() && user.roles.iter().any(|r| r == &state.cfg.admin_role);
-    Html(portal::portal_page(&user, &apps, is_admin)).into_response()
+    Html(portal::portal_page(&state.cfg.brand, &user, &apps, is_admin)).into_response()
 }
 
 /// The admin UI (suite-admins only). It drives id0 through the `/admin/api/*` proxy.
 async fn admin_page(State(state): State<AppState>, session: Session) -> Response {
     match admin_caller(&session, &state.cfg.admin_role, "/admin").await {
-        Ok(user) => Html(portal::admin_page(&user)).into_response(),
+        Ok(user) => Html(portal::admin_page(&state.cfg.brand, &user)).into_response(),
         Err(r) => r,
     }
 }

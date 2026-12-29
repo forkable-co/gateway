@@ -20,22 +20,23 @@ fn badge(name: &str) -> String {
 /// A small centred page carrying a message, with a button that (re)starts sign-in at
 /// Keycloak. Used for errors and the "not entitled" case; the happy path redirects
 /// straight to Keycloak.
-pub fn message_page(message: &str) -> String {
+pub fn message_page(brand: &str, message: &str) -> String {
     format!(
-        r#"<!doctype html><html><head><meta charset="utf-8"><title>forkable suite</title>
+        r#"<!doctype html><html><head><meta charset="utf-8"><title>{brand} suite</title>
 <link rel="stylesheet" href="/assets/tokens.css"><link rel="stylesheet" href="/assets/ui.css">
 <style>body{{font-family:var(--font-sans);background:var(--bg);color:var(--ink);display:grid;place-items:center;height:100vh;margin:0}}
 .card{{background:var(--surface);border:1px solid var(--line-strong);border-radius:var(--r-lg);box-shadow:var(--shadow-lg);padding:28px;width:320px;text-align:center}}
 h1{{font-size:18px;margin:0 0 4px}}.sub{{color:var(--muted);font-size:13px;margin:0 0 18px}}
 a.btn{{display:inline-block;margin-top:6px;padding:10px 18px;border:0;border-radius:var(--r-sm);background:var(--accent);color:var(--on-accent);font:inherit;font-weight:600;text-decoration:none;cursor:pointer}}</style></head>
 <body><div class="card">
-<h1>forkable suite</h1><p class="sub">{msg}</p>
+<h1>{brand} suite</h1><p class="sub">{msg}</p>
 <a class="btn" href="/login">Sign in</a></div></body></html>"#,
+        brand = esc(brand),
         msg = esc(message),
     )
 }
 
-pub fn portal_page(s: &Session, apps: &[&App], is_admin: bool) -> String {
+pub fn portal_page(brand: &str, s: &Session, apps: &[&App], is_admin: bool) -> String {
     // Suite-admins get an entry into the admin console; everyone else never sees it.
     let admin_item = if is_admin {
         r#"<a class="ui-usermenu-item" href="/admin" style="display:block;text-decoration:none">Admin console</a>
@@ -70,7 +71,7 @@ pub fn portal_page(s: &Session, apps: &[&App], is_admin: bool) -> String {
     let initial = s.name.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_else(|| "?".into());
 
     format!(
-        r#"<!doctype html><html><head><meta charset="utf-8"><title>forkable suite</title>
+        r#"<!doctype html><html><head><meta charset="utf-8"><title>{brand} suite</title>
 <link rel="stylesheet" href="/assets/tokens.css"><link rel="stylesheet" href="/assets/ui.css">
 <style>html,body{{margin:0;height:100%;font-family:var(--font-sans);background:var(--bg)}}
 .wrap{{display:flex;flex-direction:column;height:100vh}}
@@ -86,7 +87,7 @@ iframe{{flex:1;border:0;width:100%;background:var(--surface)}}</style></head>
         <div class="ui-apps-menu pop hidden" id="appsMenu"><div class="ui-apps-head">Your apps</div><div class="ui-apps-grid">{items}</div></div>
       </div>
       <div class="ui-suitehead-ident" style="display:flex;flex-direction:column;line-height:1.15;margin-left:4px">
-        <span style="font-size:11px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;opacity:.55">forkable</span>
+        <span style="font-size:11px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;opacity:.55">{brand}</span>
         <span class="ui-suitehead-product" id="product" style="font-size:15px;font-weight:600">{current_name}</span>
       </div>
     </div>
@@ -112,7 +113,13 @@ const token={token_js}, apps={{{origins}}};
 const appsBtn=document.getElementById('appsBtn'),appsMenu=document.getElementById('appsMenu'),userBtn=document.getElementById('userBtn'),userMenu=document.getElementById('userMenu');
 appsBtn.onclick=(e)=>{{e.stopPropagation();userMenu.classList.add('hidden');appsMenu.classList.toggle('hidden')}};
 userBtn.onclick=(e)=>{{e.stopPropagation();appsMenu.classList.add('hidden');userMenu.classList.toggle('hidden')}};
-document.body.onclick=()=>{{appsMenu.classList.add('hidden');userMenu.classList.add('hidden')}};
+const closeMenus=()=>{{appsMenu.classList.add('hidden');userMenu.classList.add('hidden')}};
+document.body.onclick=closeMenus;
+// Clicks inside the app iframe don't bubble to this document, so a body click alone
+// can't dismiss an open menu once focus is in the app. Close on window blur (focus
+// moving into the iframe) and on Escape so the menu never gets stranded open.
+window.addEventListener('blur',closeMenus);
+window.addEventListener('keydown',(e)=>{{if(e.key==='Escape')closeMenus()}});
 function openApp(key,open){{const a=apps[key];if(!a)return false;
   let src=a.url+'/enter?token='+encodeURIComponent(token);
   if(open)src+='&open='+encodeURIComponent(open);
@@ -132,6 +139,7 @@ window.addEventListener('message',(e)=>{{if(!appOrigins.has(e.origin))return;
   const d=e.data;if(!d||d.type!=='suite:open'||typeof d.app!=='string')return;
   openApp(d.app,typeof d.open==='string'?d.open:undefined);}});
 </script></body></html>"#,
+        brand = esc(brand),
         items = items,
         admin_item = admin_item,
         current_name = esc(current_name),
@@ -149,7 +157,7 @@ window.addEventListener('message',(e)=>{{if(!appOrigins.has(e.origin))return;
 /// The suite admin UI — a self-contained page that drives id0 through the gateway's
 /// `/admin/api/*` proxy (orgs, members, entitlements). Suite-admins only. Styled with
 /// the `@0/ui` shell + tokens to match the rest of the suite.
-pub fn admin_page(s: &Session) -> String {
+pub fn admin_page(brand: &str, s: &Session) -> String {
     let initial = s
         .name
         .chars()
@@ -162,11 +170,12 @@ pub fn admin_page(s: &Session) -> String {
         .replace("__EMAIL__", &esc(&s.email))
         .replace("__ORG__", &esc(org))
         .replace("__INITIAL__", &esc(&initial))
+        .replace("__BRAND__", &esc(brand))
 }
 
 const PAGE: &str = r###"<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>forkable suite — admin</title>
+<title>__BRAND__ suite — admin</title>
 <link rel="stylesheet" href="/assets/tokens.css"><link rel="stylesheet" href="/assets/ui.css">
 <style>
 *{box-sizing:border-box}
@@ -223,7 +232,7 @@ tr:last-child td{border-bottom:0}
 <body><div class="wrap">
   <header class="ui-suitehead">
     <div class="ui-suitehead-left">
-      <span class="ui-suitehead-brand">forkable</span>
+      <span class="ui-suitehead-brand">__BRAND__</span>
       <span class="ui-suitehead-product">Admin</span>
     </div>
     <div class="ui-suitehead-right">

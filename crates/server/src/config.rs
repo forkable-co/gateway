@@ -65,6 +65,10 @@ pub struct Config {
     pub id0_url: Option<String>,
     /// The realm role a caller must hold to use the admin UI.
     pub admin_role: String,
+    /// The product/brand name shown in the shell header and pages — the small headline
+    /// above each app name (e.g. "FORKABLE"). Set per deployment (`GATEWAY_BRAND`) so
+    /// operators can white-label the suite for their tenant. Defaults to "Forkable".
+    pub brand: String,
 }
 
 impl Config {
@@ -94,6 +98,10 @@ impl Config {
                 .filter(|s| !s.is_empty())
                 .map(|s| s.trim_end_matches('/').to_string()),
             admin_role: std::env::var("ID0_ADMIN_ROLE").unwrap_or_else(|_| "suite-admin".to_string()),
+            brand: std::env::var("GATEWAY_BRAND")
+                .ok()
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or_else(|| "Forkable".to_string()),
         })
     }
 }
