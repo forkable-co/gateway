@@ -40,6 +40,8 @@ spec:
               value: {{ required "gateway.apps is required (at least one app)" .Values.gateway.apps | toJson | quote }}
             - name: SECURE_COOKIES
               value: {{ .Values.gateway.secureCookies | quote }}
+            - name: GATEWAY_BRAND
+              value: {{ .Values.gateway.brand | default "Forkable" | quote }}
             {{- if .Values.gateway.id0Url }}
             # Enables the admin UI (/admin), proxying to id0 with the caller's token.
             - name: ID0_URL
