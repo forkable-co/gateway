@@ -85,7 +85,10 @@ iframe{{flex:1;border:0;width:100%;background:var(--surface)}}</style></head>
         </button>
         <div class="ui-apps-menu pop hidden" id="appsMenu"><div class="ui-apps-head">Your apps</div><div class="ui-apps-grid">{items}</div></div>
       </div>
-      <span class="ui-suitehead-product" id="product">{current_name}</span>
+      <div class="ui-suitehead-ident" style="display:flex;flex-direction:column;line-height:1.15;margin-left:4px">
+        <span style="font-size:11px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;opacity:.55">forkable</span>
+        <span class="ui-suitehead-product" id="product" style="font-size:15px;font-weight:600">{current_name}</span>
+      </div>
     </div>
     <div class="ui-suitehead-right">
       <div style="position:relative">
@@ -116,8 +119,11 @@ function openApp(key,open){{const a=apps[key];if(!a)return false;
   document.getElementById('app').src=src;
   document.getElementById('product').textContent=a.name;
   document.querySelectorAll('.ui-apps-item').forEach(x=>x.classList.toggle('is-current',x.dataset.app===key));
-  appsMenu.classList.add('hidden');return true;}}
+  appsMenu.classList.add('hidden');try{{localStorage.setItem('suite:lastApp',key)}}catch(e){{}}return true;}}
 document.querySelectorAll('.ui-apps-item').forEach(el=>el.onclick=(e)=>{{e.preventDefault();openApp(el.dataset.app);}});
+// Restore the app you last had open (unless it's already the default first tile), so
+// a reload/sign-in returns you where you were rather than always the first app.
+try{{const _l=localStorage.getItem('suite:lastApp'),_f=Object.keys(apps)[0];if(_l&&apps[_l]&&_l!==_f)openApp(_l);}}catch(e){{}}
 // Cross-app deep-link: an app (in the iframe) asks the shell to open a sibling at a
 // target, e.g. clicking a PDF in file0 -> {{type:'suite:open',app:'pdf0',open:'<id>'}}.
 // Only messages from a known app origin, naming an entitled app, are honoured.
