@@ -48,6 +48,11 @@ spec:
               value: {{ .Values.gateway.id0Url | quote }}
             - name: ID0_ADMIN_ROLE
               value: {{ .Values.gateway.adminRole | default "suite-admin" | quote }}
+            {{- if .Values.gateway.updaterUrl }}
+            # Adds the Updates area (/admin/updates), proxying to updater.
+            - name: UPDATER_URL
+              value: {{ .Values.gateway.updaterUrl | quote }}
+            {{- end }}
             {{- end }}
           readinessProbe:
             httpGet:
