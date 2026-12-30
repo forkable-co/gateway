@@ -157,7 +157,7 @@ window.addEventListener('message',(e)=>{{if(!appOrigins.has(e.origin))return;
 /// The suite admin UI — a self-contained page that drives id0 through the gateway's
 /// `/admin/api/*` proxy (orgs, members, entitlements). Suite-admins only. Styled with
 /// the `@0/ui` shell + tokens to match the rest of the suite.
-pub fn admin_page(brand: &str, s: &Session) -> String {
+pub fn admin_page(brand: &str, s: &Session, updates_enabled: bool) -> String {
     let initial = s
         .name
         .chars()
@@ -165,12 +165,31 @@ pub fn admin_page(brand: &str, s: &Session) -> String {
         .map(|c| c.to_uppercase().to_string())
         .unwrap_or_else(|| "?".into());
     let org = s.org.get(..8).unwrap_or(&s.org);
+    // The admin-plane nav appears only when there's more than one area to move
+    // between (i.e. updater is wired); Organisations is the current tab here.
+    let nav = admin_nav("orgs", updates_enabled);
     // Raw template (the JS/CSS use braces); user fields spliced via replace().
     PAGE.replace("__NAME__", &esc(&s.name))
         .replace("__EMAIL__", &esc(&s.email))
         .replace("__ORG__", &esc(org))
         .replace("__INITIAL__", &esc(&initial))
         .replace("__BRAND__", &esc(brand))
+        .replace("__NAV__", &nav)
+}
+
+/// The admin-plane tab nav (Organisations / Updates). `current` is "orgs" or
+/// "updates"; empty when Updates isn't available so the single-area admin UI is
+/// unchanged.
+fn admin_nav(current: &str, updates_enabled: bool) -> String {
+    if !updates_enabled {
+        return String::new();
+    }
+    let cur = |tab: &str| if tab == current { " is-current" } else { "" };
+    format!(
+        r#"<nav class="adminnav"><a class="adminnav-link{o}" href="/admin">Organisations</a><a class="adminnav-link{u}" href="/admin/updates">Updates</a></nav>"#,
+        o = cur("orgs"),
+        u = cur("updates"),
+    )
 }
 
 const PAGE: &str = r###"<!doctype html><html lang="en"><head><meta charset="utf-8">
@@ -189,6 +208,10 @@ main{flex:1;display:grid;grid-template-columns:340px 1fr;min-height:0}
 .pane-head h2,.sec h2{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:0;font-weight:600}
 .applink{font-size:13px;color:var(--muted);text-decoration:none;padding:6px 10px;border-radius:var(--r-sm)}
 .applink:hover{background:var(--surface-2);color:var(--ink)}
+.adminnav{display:flex;gap:2px;margin-left:12px}
+.adminnav-link{font-size:13px;color:var(--muted);text-decoration:none;padding:6px 11px;border-radius:var(--r-sm);font-weight:600}
+.adminnav-link:hover{background:var(--surface-2);color:var(--ink)}
+.adminnav-link.is-current{color:var(--ink);background:var(--surface-2)}
 /* buttons */
 .btn{display:inline-flex;align-items:center;gap:6px;padding:8px 14px;border-radius:var(--r-sm);border:1px solid transparent;font:inherit;font-weight:600;font-size:13px;cursor:pointer;transition:background .12s,border-color .12s,opacity .12s}
 .btn:focus-visible{outline:none;box-shadow:0 0 0 3px var(--ring)}
@@ -234,6 +257,7 @@ tr:last-child td{border-bottom:0}
     <div class="ui-suitehead-left">
       <span class="ui-suitehead-brand">__BRAND__</span>
       <span class="ui-suitehead-product">Admin</span>
+      __NAV__
     </div>
     <div class="ui-suitehead-right">
       <a class="applink" href="/">&larr; Apps</a>
@@ -327,4 +351,159 @@ const list=id=>document.getElementById(id).value.split(',').map(s=>s.trim()).fil
 const ub=document.getElementById('userBtn'),um=document.getElementById('userMenu');
 ub.onclick=e=>{e.stopPropagation();um.classList.toggle('hidden')};document.body.onclick=()=>um.classList.add('hidden');
 loadOrgs();
+</script></body></html>"###;
+
+/// The suite **Updates** UI — read-only in phase 1. A self-contained page that reads
+/// updater through the gateway's `/admin/updates/api/*` proxy and renders the
+/// per-component diff + the recommended bundle, TrueNAS-style. Suite-admins only.
+/// Only served when updater is wired, so the nav always shows both tabs here.
+pub fn updates_page(brand: &str, s: &Session) -> String {
+    let initial = s
+        .name
+        .chars()
+        .next()
+        .map(|c| c.to_uppercase().to_string())
+        .unwrap_or_else(|| "?".into());
+    let org = s.org.get(..8).unwrap_or(&s.org);
+    UPDATES_PAGE
+        .replace("__NAME__", &esc(&s.name))
+        .replace("__EMAIL__", &esc(&s.email))
+        .replace("__ORG__", &esc(org))
+        .replace("__INITIAL__", &esc(&initial))
+        .replace("__BRAND__", &esc(brand))
+        .replace("__NAV__", &admin_nav("updates", true))
+}
+
+const UPDATES_PAGE: &str = r###"<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>__BRAND__ suite — updates</title>
+<link rel="stylesheet" href="/assets/tokens.css"><link rel="stylesheet" href="/assets/ui.css">
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;font-family:var(--font-sans);background:var(--bg);color:var(--ink)}
+a{color:inherit}
+.wrap{display:flex;flex-direction:column;height:100vh}
+.applink{font-size:13px;color:var(--muted);text-decoration:none;padding:6px 10px;border-radius:var(--r-sm)}
+.applink:hover{background:var(--surface-2);color:var(--ink)}
+.adminnav{display:flex;gap:2px;margin-left:12px}
+.adminnav-link{font-size:13px;color:var(--muted);text-decoration:none;padding:6px 11px;border-radius:var(--r-sm);font-weight:600}
+.adminnav-link:hover{background:var(--surface-2);color:var(--ink)}
+.adminnav-link.is-current{color:var(--ink);background:var(--surface-2)}
+main{flex:1;overflow:auto;padding:24px}
+.container{max-width:760px;margin:0 auto}
+.btn{display:inline-flex;align-items:center;gap:6px;padding:8px 14px;border-radius:var(--r-sm);border:1px solid transparent;font:inherit;font-weight:600;font-size:13px;cursor:pointer}
+.btn[disabled]{opacity:.55;cursor:not-allowed}
+.btn-primary{background:var(--accent);color:var(--on-accent)}
+.btn-ghost{background:var(--surface);border:1px solid var(--line-strong);color:var(--ink)}
+.banner{display:flex;align-items:center;justify-content:space-between;gap:16px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);padding:18px 20px;margin-bottom:18px;box-shadow:var(--shadow-xs)}
+.banner.up{border-color:var(--accent)}
+.banner h1{font-size:17px;margin:0 0 3px}
+.banner p{margin:0;color:var(--muted);font-size:13px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);padding:15px 18px;margin-bottom:12px;box-shadow:var(--shadow-xs)}
+.card-top{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.comp{display:flex;align-items:center;gap:9px}
+.comp .nm{font-weight:650;font-size:15px}
+.ver{font-family:var(--font-mono);font-size:13px;color:var(--muted);margin-top:4px}
+.ver b{color:var(--ink)}
+.meta{font-size:12px;color:var(--muted);margin-top:6px;display:flex;flex-wrap:wrap;gap:6px}
+.pill{font-size:11px;padding:2px 8px;border-radius:999px;font-weight:600}
+.pill-patch{background:var(--surface-2);color:var(--muted)}
+.pill-minor{background:var(--accent-weak);color:var(--accent-ink)}
+.pill-major{background:var(--danger-weak);color:var(--danger)}
+.status{font-size:12px;font-weight:600;white-space:nowrap}
+.status.update{color:var(--accent-ink)}
+.status.uptodate{color:var(--muted)}
+.status.blocked{color:var(--danger)}
+.warn{color:var(--danger)}
+details.notes{margin-top:10px}
+details.notes summary{cursor:pointer;font-size:12.5px;color:var(--accent-ink);font-weight:600}
+details.notes .body{margin-top:8px;font-size:13px;color:var(--ink);white-space:pre-wrap}
+.prov{margin-top:6px;font-size:11.5px;color:var(--muted);font-family:var(--font-mono)}
+.aside{display:flex;flex-direction:column;align-items:flex-end;gap:8px}
+.empty,.msg{color:var(--muted);font-size:14px}
+.msg.err{color:var(--danger)}
+.foot{margin-top:18px;font-size:12px;color:var(--muted);text-align:center}
+.spin{display:inline-block;width:14px;height:14px;border:2px solid var(--line-strong);border-top-color:var(--accent);border-radius:50%;animation:sp .7s linear infinite;vertical-align:-2px}
+@keyframes sp{to{transform:rotate(360deg)}}
+.pop{position:absolute;z-index:30;margin-top:6px}.hidden{display:none}
+</style></head>
+<body><div class="wrap">
+  <header class="ui-suitehead">
+    <div class="ui-suitehead-left">
+      <span class="ui-suitehead-brand">__BRAND__</span>
+      <span class="ui-suitehead-product">Admin</span>
+      __NAV__
+    </div>
+    <div class="ui-suitehead-right">
+      <a class="applink" href="/">&larr; Apps</a>
+      <div style="position:relative">
+        <button class="ui-usermenu-trigger" id="userBtn" aria-label="Account">
+          <span class="ui-usermenu-avatar">__INITIAL__</span><span class="ui-usermenu-name">__NAME__</span>
+          <span class="ui-usermenu-chev"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>
+        </button>
+        <div class="ui-usermenu-menu pop hidden" id="userMenu" style="right:0">
+          <div class="ui-usermenu-id"><div class="ui-usermenu-id-name">__NAME__</div><div class="ui-usermenu-id-sub">__EMAIL__</div><div class="ui-usermenu-id-org">org __ORG__</div></div>
+          <div class="ui-usermenu-sep"></div>
+          <form method="post" action="/logout"><button class="ui-usermenu-item" type="submit" style="width:100%;border:0;background:none;text-align:left;cursor:pointer;font:inherit">Sign out</button></form>
+        </div>
+      </div>
+    </div>
+  </header>
+  <main><div class="container">
+    <div id="banner"></div>
+    <div id="list"></div>
+    <div class="foot">Applying updates arrives in a later release — this view is read-only for now.</div>
+  </div></main>
+</div>
+<script>
+const esc=s=>{const d=document.createElement('div');d.textContent=s==null?'':s;return d.innerHTML};
+const el=h=>{const t=document.createElement('template');t.innerHTML=h.trim();return t.content.firstChild};
+const api=(m,p)=>fetch('/admin/updates/api'+p,{method:m}).then(async r=>{const t=await r.text();let j=null;try{j=t?JSON.parse(t):null}catch(e){}if(!r.ok)throw ((j&&j.error)||('request failed ('+r.status+')'));return j});
+const KIND={patch:'pill-patch',minor:'pill-minor',major:'pill-major'};
+
+function banner(u){const b=document.getElementById('banner');
+  if(u.recommended_bundle){b.className='banner up';b.innerHTML=`<div><h1>Suite ${esc(u.recommended_bundle)} available</h1><p>A tested update to the whole suite — the recommended one-click move. Per-component detail below.</p></div>`;
+    b.appendChild(el('<button class="btn btn-primary" disabled title="Applying updates arrives in a later release">Update suite</button>'));return}
+  if(u.updates_available){b.className='banner';b.innerHTML='<div><h1>Component updates available</h1><p>Newer versions are available for some components below.</p></div>';return}
+  b.className='banner';b.innerHTML='<div><h1>You\u2019re up to date</h1><p></p></div>';b.querySelector('p').textContent='Every component is running the newest version in the '+u.channel+' channel.'}
+
+function card(c){
+  const wrap=el('<div class="card"></div>');
+  const top=el('<div class="card-top"></div>');
+  const left=el('<div></div>');
+  const comp=el('<div class="comp"></div>');
+  const nm=el('<span class="nm"></span>');nm.textContent=c.display_name;comp.appendChild(nm);
+  if(c.status==='update'&&KIND[c.kind]){const k=el('<span class="pill"></span>');k.classList.add(KIND[c.kind]);k.textContent=c.kind;comp.appendChild(k)}
+  left.appendChild(comp);
+  const ver=el('<div class="ver"></div>');
+  if(c.available&&c.status!=='up_to_date'){ver.innerHTML=esc(c.current)+' \u2192 <b>'+esc(c.available)+'</b>'}else{ver.innerHTML='<b>'+esc(c.current)+'</b>'}
+  left.appendChild(ver);
+  const meta=el('<div class="meta"></div>');
+  if(c.app_version){const x=el('<span></span>');x.textContent='image '+c.app_version;meta.appendChild(x)}
+  if(c.available){const mg=el('<span></span>');mg.textContent='\u00b7 '+c.migrations;if(c.migrations==='irreversible')mg.className='warn';meta.appendChild(mg);
+    const sg=el('<span></span>');if(c.signed){sg.textContent='\u00b7 signed'}else{sg.textContent='\u00b7 unverified signature';sg.className='warn'}meta.appendChild(sg)}
+  if(meta.childNodes.length)left.appendChild(meta);
+  top.appendChild(left);
+  const aside=el('<div class="aside"></div>');
+  const st=el('<span class="status"></span>');
+  if(c.status==='update'){st.classList.add('update');st.textContent='Update available'}
+  else if(c.status==='blocked'){st.classList.add('blocked');st.textContent='Blocked'}
+  else{st.classList.add('uptodate');st.textContent='Up to date'}
+  aside.appendChild(st);
+  if(c.status==='update'){aside.appendChild(el('<button class="btn btn-ghost" disabled title="Applying updates arrives in a later release">Update</button>'))}
+  top.appendChild(aside);
+  wrap.appendChild(top);
+  if(c.status==='blocked'&&c.available){const bl=el('<div class="prov"></div>');bl.textContent='Version '+c.available+' needs a change elsewhere first — take the suite update instead.';wrap.appendChild(bl)}
+  if(c.notes){const d=el('<details class="notes"><summary>What\u2019s new</summary><div class="body"></div></details>');d.querySelector('.body').textContent=c.notes;wrap.appendChild(d)}
+  if(c.provenance&&c.provenance.length){const p=el('<div class="prov"></div>');p.textContent='Built with: '+c.provenance.join(', ');wrap.appendChild(p)}
+  return wrap}
+
+async function load(){const list=document.getElementById('list');list.innerHTML='<div class="msg"><span class="spin"></span> Checking for updates\u2026</div>';
+  let u;try{u=await api('GET','/v1/updates')}catch(e){document.getElementById('banner').innerHTML='';list.innerHTML='<div class="msg err"></div>';list.firstChild.textContent=e;return}
+  banner(u);list.innerHTML='';
+  (u.components||[]).forEach(c=>list.appendChild(card(c)))}
+
+const ub=document.getElementById('userBtn'),um=document.getElementById('userMenu');
+ub.onclick=e=>{e.stopPropagation();um.classList.toggle('hidden')};document.body.onclick=()=>um.classList.add('hidden');
+load();
 </script></body></html>"###;
