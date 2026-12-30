@@ -451,19 +451,21 @@ details.notes .body{margin-top:8px;font-size:13px;color:var(--ink);white-space:p
   </header>
   <main><div class="container">
     <div id="banner"></div>
+    <div id="progress"></div>
     <div id="list"></div>
-    <div class="foot">Applying updates arrives in a later release — this view is read-only for now.</div>
+    <div class="foot">Updates apply as a tested suite bundle. A failed upgrade rolls back automatically; a completed database migration is not reversible.</div>
   </div></main>
 </div>
 <script>
 const esc=s=>{const d=document.createElement('div');d.textContent=s==null?'':s;return d.innerHTML};
 const el=h=>{const t=document.createElement('template');t.innerHTML=h.trim();return t.content.firstChild};
-const api=(m,p)=>fetch('/admin/updates/api'+p,{method:m}).then(async r=>{const t=await r.text();let j=null;try{j=t?JSON.parse(t):null}catch(e){}if(!r.ok)throw ((j&&j.error)||('request failed ('+r.status+')'));return j});
+const api=(m,p,body)=>fetch('/admin/updates/api'+p,{method:m,headers:body?{'content-type':'application/json'}:{},body:body?JSON.stringify(body):undefined}).then(async r=>{const t=await r.text();let j=null;try{j=t?JSON.parse(t):null}catch(e){}if(!r.ok)throw ((j&&j.error)||('request failed ('+r.status+')'));return j});
+const busy=(btn,on)=>{if(!btn)return;btn.disabled=on;btn.dataset.l=btn.dataset.l||btn.innerHTML;btn.innerHTML=on?'<span class="spin"></span>':btn.dataset.l};
 const KIND={patch:'pill-patch',minor:'pill-minor',major:'pill-major'};
 
 function banner(u){const b=document.getElementById('banner');
   if(u.recommended_bundle){b.className='banner up';b.innerHTML=`<div><h1>Suite ${esc(u.recommended_bundle)} available</h1><p>A tested update to the whole suite — the recommended one-click move. Per-component detail below.</p></div>`;
-    b.appendChild(el('<button class="btn btn-primary" disabled title="Applying updates arrives in a later release">Update suite</button>'));return}
+    const btn=el('<button class="btn btn-primary">Update suite</button>');btn.onclick=()=>confirmBundle(u.recommended_bundle,b);b.appendChild(btn);return}
   if(u.updates_available){b.className='banner';b.innerHTML='<div><h1>Component updates available</h1><p>Newer versions are available for some components below.</p></div>';return}
   b.className='banner';b.innerHTML='<div><h1>You\u2019re up to date</h1><p></p></div>';b.querySelector('p').textContent='Every component is running the newest version in the '+u.channel+' channel.'}
 
@@ -490,7 +492,7 @@ function card(c){
   else if(c.status==='blocked'){st.classList.add('blocked');st.textContent='Blocked'}
   else{st.classList.add('uptodate');st.textContent='Up to date'}
   aside.appendChild(st);
-  if(c.status==='update'){aside.appendChild(el('<button class="btn btn-ghost" disabled title="Applying updates arrives in a later release">Update</button>'))}
+  if(c.status==='update'){aside.appendChild(el('<button class="btn btn-ghost" disabled title="Components update together as the suite bundle — use Update suite">Update</button>'))}
   top.appendChild(aside);
   wrap.appendChild(top);
   if(c.status==='blocked'&&c.available){const bl=el('<div class="prov"></div>');bl.textContent='Version '+c.available+' needs a change elsewhere first — take the suite update instead.';wrap.appendChild(bl)}
@@ -498,10 +500,39 @@ function card(c){
   if(c.provenance&&c.provenance.length){const p=el('<div class="prov"></div>');p.textContent='Built with: '+c.provenance.join(', ');wrap.appendChild(p)}
   return wrap}
 
+const showProgress=h=>{document.getElementById('progress').innerHTML=h};
+
+// Inline confirm, then apply — matching the admin page's no-dialog style.
+function confirmBundle(target,b){
+  b.querySelectorAll('button').forEach(x=>x.remove());
+  const yes=el('<button class="btn btn-primary"></button>');yes.textContent='Update to '+target;
+  const no=el('<button class="btn btn-ghost" style="margin-left:6px">Cancel</button>');
+  yes.onclick=()=>applyBundle(target,yes);no.onclick=()=>load();
+  b.appendChild(yes);b.appendChild(no)}
+
+async function applyBundle(target,btn){busy(btn,true);
+  try{await api('POST','/v1/apply',{target})}
+  catch(e){busy(btn,false);showProgress('<div class="banner"><div><h1>Can\u2019t start the update</h1><p></p></div></div>');document.querySelector('#progress p').textContent=e;return}
+  document.getElementById('banner').innerHTML='';pollApply()}
+
+async function pollApply(){let s;try{s=await api('GET','/v1/apply/status')}catch(e){showProgress('');return}
+  const p=document.getElementById('progress');
+  if(s.state==='running'){p.innerHTML='<div class="banner"><div><h1><span class="spin"></span> Updating to '+esc(s.target)+'\u2026</h1><p>Running the upgrade — this can take a few minutes.</p></div></div>';setTimeout(pollApply,3000);return}
+  const done=(cls,h1,sub)=>{p.innerHTML='<div class="banner '+cls+'"><div><h1>'+h1+'</h1><p>'+esc(sub)+'</p></div></div>';const r=el('<button class="btn btn-ghost">Refresh</button>');r.onclick=()=>{showProgress('');load()};p.firstChild.appendChild(r)};
+  if(s.state==='succeeded'){done('up','Updated to '+esc(s.target)+' \u2713','The suite is now on the new version.');return}
+  if(s.state==='rolled_back'){done('','Rolled back \u2713','The release was restored to its previous version.');return}
+  if(s.state==='failed'){const w=el('<div class="banner"><div><h1>Update failed</h1><p></p></div></div>');w.querySelector('p').textContent=s.error;const rb=el('<button class="btn btn-ghost" style="color:var(--danger)">Roll back</button>');rb.onclick=()=>rollback(rb);w.appendChild(rb);p.innerHTML='';p.appendChild(w);
+    if(s.log){const d=el('<details class="notes" style="margin-top:8px"><summary>helm log</summary><div class="body"></div></details>');d.querySelector('.body').textContent=s.log;p.appendChild(d)}return}
+  showProgress('')}
+
+async function rollback(btn){busy(btn,true);try{await api('POST','/v1/rollback')}catch(e){busy(btn,false);return}pollApply()}
+
 async function load(){const list=document.getElementById('list');list.innerHTML='<div class="msg"><span class="spin"></span> Checking for updates\u2026</div>';
   let u;try{u=await api('GET','/v1/updates')}catch(e){document.getElementById('banner').innerHTML='';list.innerHTML='<div class="msg err"></div>';list.firstChild.textContent=e;return}
   banner(u);list.innerHTML='';
-  (u.components||[]).forEach(c=>list.appendChild(card(c)))}
+  (u.components||[]).forEach(c=>list.appendChild(card(c)));
+  // Resume showing progress if an apply is in flight (e.g. after a reload).
+  api('GET','/v1/apply/status').then(s=>{if(s&&s.state==='running'){document.getElementById('banner').innerHTML='';pollApply()}}).catch(()=>{})}
 
 const ub=document.getElementById('userBtn'),um=document.getElementById('userMenu');
 ub.onclick=e=>{e.stopPropagation();um.classList.toggle('hidden')};document.body.onclick=()=>um.classList.add('hidden');
