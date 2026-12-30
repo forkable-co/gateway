@@ -63,6 +63,10 @@ pub struct Config {
     /// id0's in-cluster base URL (server-to-server), e.g. `http://id0:8099`. When set,
     /// the gateway serves the admin UI (`/admin`) and proxies its calls to id0.
     pub id0_url: Option<String>,
+    /// updater's in-cluster base URL, e.g. `http://updater:8097`. When set (and the
+    /// admin UI is on), the admin shell gains an **Updates** area (`/admin/updates`)
+    /// whose calls proxy to updater. See 0-contrib `docs/app-upgrade-workflow.md`.
+    pub updater_url: Option<String>,
     /// The realm role a caller must hold to use the admin UI.
     pub admin_role: String,
     /// The product/brand name shown in the shell header and pages — the small headline
@@ -94,6 +98,10 @@ impl Config {
                 .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
                 .unwrap_or(false),
             id0_url: std::env::var("ID0_URL")
+                .ok()
+                .filter(|s| !s.is_empty())
+                .map(|s| s.trim_end_matches('/').to_string()),
+            updater_url: std::env::var("UPDATER_URL")
                 .ok()
                 .filter(|s| !s.is_empty())
                 .map(|s| s.trim_end_matches('/').to_string()),

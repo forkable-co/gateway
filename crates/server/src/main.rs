@@ -79,6 +79,7 @@ async fn main() -> anyhow::Result<()> {
 
     let sessions = SessionManagerLayer::new(MemoryStore::default()).with_secure(secure);
     let admin_on = cfg.id0_url.is_some();
+    let updates_on = cfg.updater_url.is_some();
     let state = AppState { cfg, endpoints, http: reqwest::Client::new() };
 
     let mut app = Router::new()
@@ -92,6 +93,12 @@ async fn main() -> anyhow::Result<()> {
         app = app
             .route("/admin", get(admin_page))
             .route("/admin/api/{*path}", any(admin_api));
+        if updates_on {
+            tracing::info!("updates UI enabled at /admin/updates (proxying to updater)");
+            app = app
+                .route("/admin/updates", get(updates_page))
+                .route("/admin/updates/api/{*path}", any(updates_api));
+        }
     }
     let app = app
         .nest_service("/assets", ServeDir::new(assets_dir))
@@ -246,7 +253,19 @@ async fn portal(State(state): State<AppState>, session: Session) -> Response {
 /// The admin UI (suite-admins only). It drives id0 through the `/admin/api/*` proxy.
 async fn admin_page(State(state): State<AppState>, session: Session) -> Response {
     match admin_caller(&session, &state.cfg.admin_role, "/admin").await {
-        Ok(user) => Html(portal::admin_page(&state.cfg.brand, &user)).into_response(),
+        Ok(user) => {
+            Html(portal::admin_page(&state.cfg.brand, &user, state.cfg.updater_url.is_some()))
+                .into_response()
+        }
+        Err(r) => r,
+    }
+}
+
+/// The updates UI (suite-admins only). Read-only in phase 1: it shows what could move,
+/// driving updater through the `/admin/updates/api/*` proxy.
+async fn updates_page(State(state): State<AppState>, session: Session) -> Response {
+    match admin_caller(&session, &state.cfg.admin_role, "/admin/updates").await {
+        Ok(user) => Html(portal::updates_page(&state.cfg.brand, &user)).into_response(),
         Err(r) => r,
     }
 }
@@ -265,15 +284,49 @@ async fn admin_api(
         Ok(u) => u,
         Err(r) => return r,
     };
-    let Some(id0) = state.cfg.id0_url.as_deref() else {
+    let Some(base) = state.cfg.id0_url.as_deref() else {
         return (StatusCode::NOT_FOUND, "admin not configured").into_response();
     };
-    // Path after "/admin/api" (+ keep the query string).
-    let path = uri.path().strip_prefix("/admin/api").unwrap_or("");
-    let query = uri.query().map(|q| format!("?{q}")).unwrap_or_default();
-    let target = format!("{id0}{path}{query}");
+    proxy_to(&state, &user.token, base, "/admin/api", &uri, method, body, "identity service").await
+}
 
-    let mut rb = state.http.request(method, &target).bearer_auth(&user.token);
+/// Reverse-proxy `/admin/updates/api/<path>` to `{updater_url}/<path>`. Same pattern +
+/// same suite-admin gate as `admin_api`; updater enforces the role itself too.
+async fn updates_api(
+    State(state): State<AppState>,
+    session: Session,
+    method: Method,
+    uri: Uri,
+    body: Bytes,
+) -> Response {
+    let user = match admin_caller(&session, &state.cfg.admin_role, "/admin/updates").await {
+        Ok(u) => u,
+        Err(r) => return r,
+    };
+    let Some(base) = state.cfg.updater_url.as_deref() else {
+        return (StatusCode::NOT_FOUND, "updates not configured").into_response();
+    };
+    proxy_to(&state, &user.token, base, "/admin/updates/api", &uri, method, body, "update service").await
+}
+
+/// Shared reverse proxy for the admin-plane services: forward everything after
+/// `strip_prefix` to `base`, carrying the caller's token, and relay the response.
+#[allow(clippy::too_many_arguments)]
+async fn proxy_to(
+    state: &AppState,
+    token: &str,
+    base: &str,
+    strip_prefix: &str,
+    uri: &Uri,
+    method: Method,
+    body: Bytes,
+    service: &str,
+) -> Response {
+    let path = uri.path().strip_prefix(strip_prefix).unwrap_or("");
+    let query = uri.query().map(|q| format!("?{q}")).unwrap_or_default();
+    let target = format!("{base}{path}{query}");
+
+    let mut rb = state.http.request(method, &target).bearer_auth(token);
     if !body.is_empty() {
         rb = rb.header(header::CONTENT_TYPE, "application/json").body(body);
     }
@@ -291,8 +344,8 @@ async fn admin_api(
             ([(header::CONTENT_TYPE, ct)], (status, bytes)).into_response()
         }
         Err(e) => {
-            tracing::warn!("admin proxy to id0 failed: {e}");
-            (StatusCode::BAD_GATEWAY, "identity service unreachable").into_response()
+            tracing::warn!("admin proxy to {service} failed: {e}");
+            (StatusCode::BAD_GATEWAY, format!("{service} unreachable")).into_response()
         }
     }
 }
