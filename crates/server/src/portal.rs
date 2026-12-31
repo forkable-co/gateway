@@ -97,7 +97,7 @@ pub fn portal_page(brand: &str, s: &Session, apps: &[&App], is_admin: bool, loca
             .map(|c| format!(r#"<option value="{v}"{s}>{n}</option>"#, v = esc(&c), s = sel(&c), n = esc(locale_name(&c))))
             .collect();
         format!(
-            r#"<div class="ui-usermenu-item" style="display:flex;align-items:center;gap:10px" id="langRow"><span>Language</span><select id="langSel" style="margin-left:auto;font:inherit">{opts}</select></div>
+            r#"<div class="ui-usermenu-item" style="display:flex;align-items:center;gap:10px" id="langRow"><span>Language</span><select id="langSel" class="zi-language-picker" style="margin-left:auto">{opts}</select></div>
           <div class="ui-usermenu-sep"></div>"#
         )
     };
@@ -108,7 +108,10 @@ pub fn portal_page(brand: &str, s: &Session, apps: &[&App], is_admin: bool, loca
 <style>html,body{{margin:0;height:100%;font-family:var(--font-sans);background:var(--bg)}}
 .wrap{{display:flex;flex-direction:column;height:100vh}}
 .pop{{position:absolute;z-index:20;margin-top:6px}}.hidden{{display:none}}
-iframe{{flex:1;border:0;width:100%;background:var(--surface)}}</style></head>
+iframe{{flex:1;border:0;width:100%;background:var(--surface)}}
+.zi-language-picker{{font:inherit;font-size:.8rem;color:inherit;background:var(--surface-2,#f4f4f5);border:1px solid var(--line,#d4d4d8);border-radius:6px;padding:.25rem .5rem;max-width:12rem;cursor:pointer}}
+.zi-language-picker:hover{{border-color:var(--accent,#6b7280)}}
+.zi-language-picker:focus-visible{{outline:2px solid var(--accent,#6b7280);outline-offset:1px}}</style></head>
 <body><div class="wrap">
   <header class="ui-suitehead">
     <div class="ui-suitehead-left">
