@@ -67,6 +67,10 @@ pub struct Config {
     /// admin UI is on), the admin shell gains an **Updates** area (`/admin/updates`)
     /// whose calls proxy to updater. See 0-contrib `docs/app-upgrade-workflow.md`.
     pub updater_url: Option<String>,
+    /// The languages this install offers (SUITE_LOCALES, set by the chart from
+    /// `global.i18n.locales`). The shell's account-menu language picker lists these;
+    /// empty ⇒ no picker (English only). English is always available regardless.
+    pub suite_locales: Vec<String>,
     /// The realm role a caller must hold to use the admin UI.
     pub admin_role: String,
     /// The product/brand name shown in the shell header and pages — the small headline
@@ -105,6 +109,13 @@ impl Config {
                 .ok()
                 .filter(|s| !s.is_empty())
                 .map(|s| s.trim_end_matches('/').to_string()),
+            suite_locales: std::env::var("SUITE_LOCALES")
+                .unwrap_or_default()
+                .split(',')
+                .map(|s| s.trim())
+                .filter(|s| !s.is_empty() && *s != "en")
+                .map(str::to_string)
+                .collect(),
             admin_role: std::env::var("ID0_ADMIN_ROLE").unwrap_or_else(|_| "suite-admin".to_string()),
             brand: std::env::var("GATEWAY_BRAND")
                 .ok()

@@ -87,6 +87,7 @@ async fn main() -> anyhow::Result<()> {
         .route("/login", get(login))
         .route("/auth/callback", get(callback))
         .route("/logout", post(logout))
+        .route("/account/locale", post(set_locale))
         .route("/", get(portal));
     if admin_on {
         tracing::info!("admin UI enabled at /admin (proxying to id0)");
@@ -247,7 +248,49 @@ async fn portal(State(state): State<AppState>, session: Session) -> Response {
     // the suite-admin role — surface the entry in the shell only then.
     let is_admin =
         state.cfg.id0_url.is_some() && user.roles.iter().any(|r| r == &state.cfg.admin_role);
-    Html(portal::portal_page(&state.cfg.brand, &user, &apps, is_admin)).into_response()
+    // The account-menu language picker lists the install's locales, but only when id0
+    // is wired in (that's what persists the choice via /account/locale).
+    let locales: &[String] = if state.cfg.id0_url.is_some() { &state.cfg.suite_locales } else { &[] };
+    Html(portal::portal_page(&state.cfg.brand, &user, &apps, is_admin, locales)).into_response()
+}
+
+#[derive(serde::Deserialize)]
+struct SetLocale {
+    locale: String,
+}
+
+/// `POST /account/locale` — set the signed-in user's suite-wide language via id0
+/// (which writes their Keycloak `suiteLocale` attribute → the `locale` token claim).
+/// The browser then re-auths so the fresh token carries it and every app follows.
+async fn set_locale(
+    State(state): State<AppState>,
+    session: Session,
+    axum::Json(body): axum::Json<SetLocale>,
+) -> Response {
+    let Some(user): Option<UserSession> = session.get(S_USER).await.unwrap_or(None) else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+    let Some(id0) = state.cfg.id0_url.as_deref() else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let resp = state
+        .http
+        .put(format!("{id0}/v1/me/locale"))
+        .bearer_auth(&user.token)
+        .json(&serde_json::json!({ "locale": body.locale }))
+        .send()
+        .await;
+    match resp {
+        Ok(r) if r.status().is_success() => StatusCode::NO_CONTENT.into_response(),
+        Ok(r) => {
+            tracing::warn!("set locale: id0 returned {}", r.status());
+            StatusCode::BAD_GATEWAY.into_response()
+        }
+        Err(e) => {
+            tracing::warn!("set locale: id0 request failed: {e}");
+            StatusCode::BAD_GATEWAY.into_response()
+        }
+    }
 }
 
 /// The admin UI (suite-admins only). It drives id0 through the `/admin/api/*` proxy.

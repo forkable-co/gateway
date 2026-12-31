@@ -54,6 +54,11 @@ spec:
               value: {{ .Values.gateway.updaterUrl | quote }}
             {{- end }}
             {{- end }}
+            {{- with (.Values.global).i18n }}{{- if .locales }}
+            # The languages the shell's account-menu picker offers (central serving).
+            - name: SUITE_LOCALES
+              value: {{ join "," .locales | quote }}
+            {{- end }}{{- end }}
           readinessProbe:
             httpGet:
               path: /health
