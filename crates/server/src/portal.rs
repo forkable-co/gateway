@@ -36,7 +36,20 @@ a.btn{{display:inline-block;margin-top:6px;padding:10px 18px;border:0;border-rad
     )
 }
 
-pub fn portal_page(brand: &str, s: &Session, apps: &[&App], is_admin: bool) -> String {
+/// The endonym (name in its own language) for a suite locale code; falls back to the
+/// code. Kept small and in-shell so the picker needs no catalog fetch; mirrors the
+/// `language.name` the apps show for the same codes.
+fn locale_name(code: &str) -> &str {
+    match code {
+        "en" => "English",
+        "mi" => "Te reo Māori",
+        "sm" => "Gagana Sāmoa",
+        "fr" => "Français",
+        other => other,
+    }
+}
+
+pub fn portal_page(brand: &str, s: &Session, apps: &[&App], is_admin: bool, locales: &[String]) -> String {
     // Suite-admins get an entry into the admin console; everyone else never sees it.
     let admin_item = if is_admin {
         r#"<a class="ui-usermenu-item" href="/admin" style="display:block;text-decoration:none">Admin console</a>
@@ -70,6 +83,25 @@ pub fn portal_page(brand: &str, s: &Session, apps: &[&App], is_admin: bool) -> S
         .join(",");
     let initial = s.name.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_else(|| "?".into());
 
+    // The account-menu language picker: set the suite-wide preference once here and
+    // every app follows (via the `locale` token claim). Shown only when the install
+    // offers a non-English locale; English is always the first option. The current
+    // selection comes from the user's own preference (empty ⇒ English).
+    let lang_item = if locales.is_empty() {
+        String::new()
+    } else {
+        let cur = if s.locale.is_empty() { "en" } else { s.locale.as_str() };
+        let sel = |c: &str| if c == cur { " selected" } else { "" };
+        let opts: String = std::iter::once("en".to_string())
+            .chain(locales.iter().cloned())
+            .map(|c| format!(r#"<option value="{v}"{s}>{n}</option>"#, v = esc(&c), s = sel(&c), n = esc(locale_name(&c))))
+            .collect();
+        format!(
+            r#"<div class="ui-usermenu-item" style="display:flex;align-items:center;gap:10px" id="langRow"><span>Language</span><select id="langSel" style="margin-left:auto;font:inherit">{opts}</select></div>
+          <div class="ui-usermenu-sep"></div>"#
+        )
+    };
+
     format!(
         r#"<!doctype html><html><head><meta charset="utf-8"><title>{brand} suite</title>
 <link rel="stylesheet" href="/assets/tokens.css"><link rel="stylesheet" href="/assets/ui.css">
@@ -100,6 +132,7 @@ iframe{{flex:1;border:0;width:100%;background:var(--surface)}}</style></head>
         <div class="ui-usermenu-menu pop hidden" id="userMenu" style="right:0">
           <div class="ui-usermenu-id"><div class="ui-usermenu-id-name">{name}</div><div class="ui-usermenu-id-sub">{email}</div><div class="ui-usermenu-id-org">org {org}</div></div>
           <div class="ui-usermenu-sep"></div>
+          {lang_item}
           {admin_item}
           <form method="post" action="/logout"><button class="ui-usermenu-item" type="submit" style="width:100%;border:0;background:none;text-align:left;cursor:pointer;font:inherit">Sign out</button></form>
         </div>
@@ -120,6 +153,13 @@ document.body.onclick=closeMenus;
 // moving into the iframe) and on Escape so the menu never gets stranded open.
 window.addEventListener('blur',closeMenus);
 window.addEventListener('keydown',(e)=>{{if(e.key==='Escape')closeMenus()}});
+// Language picker: set the suite-wide preference via id0, then re-auth so the fresh
+// token carries the new locale claim and every app picks it up.
+const langSel=document.getElementById('langSel');
+if(langSel){{langSel.addEventListener('click',(e)=>e.stopPropagation());
+  langSel.onchange=()=>{{langSel.disabled=true;
+    fetch('/account/locale',{{method:'POST',headers:{{'content-type':'application/json'}},body:JSON.stringify({{locale:langSel.value}})}})
+      .then(r=>{{if(r.ok)location.href='/login';else langSel.disabled=false;}}).catch(()=>{{langSel.disabled=false;}});}};}}
 function openApp(key,open){{const a=apps[key];if(!a)return false;
   let src=a.url+'/enter?token='+encodeURIComponent(token);
   if(open)src+='&open='+encodeURIComponent(open);
@@ -142,6 +182,7 @@ window.addEventListener('message',(e)=>{{if(!appOrigins.has(e.origin))return;
         brand = esc(brand),
         items = items,
         admin_item = admin_item,
+        lang_item = lang_item,
         current_name = esc(current_name),
         current_url = esc(current_url),
         token = esc(&s.token),

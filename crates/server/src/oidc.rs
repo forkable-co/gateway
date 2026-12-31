@@ -20,6 +20,8 @@ pub struct Session {
     pub name: String,
     pub email: String,
     pub org: String,
+    /// The user's suite-wide language preference (the `locale` token claim), or empty.
+    pub locale: String,
     /// Product keys the org is entitled to.
     pub products: Vec<String>,
     /// Realm roles the caller holds (e.g. `suite-admin`), for gating the admin UI.
@@ -141,6 +143,7 @@ pub async fn exchange(
         org: org.as_ref().map(|o| o.id.clone()).unwrap_or_default(),
         products: org.map(|o| o.entitlements).unwrap_or_default(),
         roles: claims.realm_access.map(|r| r.roles).unwrap_or_default(),
+        locale: claims.locale.unwrap_or_default(),
     })
 }
 
@@ -150,6 +153,8 @@ struct Claims {
     name: Option<String>,
     #[serde(default)]
     email: Option<String>,
+    #[serde(default)]
+    locale: Option<String>,
     /// Keycloak Organization membership: `{ "<alias>": { id, entitlements } }`.
     #[serde(default)]
     organization: std::collections::HashMap<String, OrgClaim>,
