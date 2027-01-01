@@ -209,6 +209,15 @@ async fn callback(
 }
 
 async fn logout(State(state): State<AppState>, session: Session) -> Redirect {
+    // Read the id_token before clearing the session, so logout can hand it to Keycloak
+    // as id_token_hint (which skips Keycloak's unbranded logout-confirmation page).
+    let id_token = session
+        .get::<UserSession>(S_USER)
+        .await
+        .ok()
+        .flatten()
+        .map(|u| u.id_token)
+        .unwrap_or_default();
     let _ = session.flush().await;
     // End the Keycloak session too, then come back to the gateway root.
     let post_logout = state
@@ -217,7 +226,12 @@ async fn logout(State(state): State<AppState>, session: Session) -> Redirect {
         .redirect_url
         .strip_suffix("/auth/callback")
         .unwrap_or("/");
-    match oidc::logout_url(&state.endpoints, &state.cfg.oidc.client_id, post_logout) {
+    match oidc::logout_url(
+        &state.endpoints,
+        &state.cfg.oidc.client_id,
+        post_logout,
+        Some(id_token.as_str()).filter(|t| !t.is_empty()),
+    ) {
         Some(url) => Redirect::to(&url),
         None => Redirect::to("/"),
     }
