@@ -17,6 +17,10 @@ use sha2::{Digest, Sha256};
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Session {
     pub token: String,
+    /// The raw OIDC id_token, kept so sign-out can pass it as `id_token_hint` — this
+    /// lets Keycloak skip its unbranded logout-confirmation page.
+    #[serde(default)]
+    pub id_token: String,
     pub name: String,
     pub email: String,
     pub org: String,
@@ -94,19 +98,34 @@ pub fn begin(ep: &Endpoints, client_id: &str, redirect_url: &str) -> AuthStart {
 /// Keycloak's RP-initiated logout URL, if the realm advertises one — so signing out
 /// of the gateway also ends the Keycloak session (otherwise the next sign-in is
 /// silent). `post_logout` must be a redirect URI the client allows.
-pub fn logout_url(ep: &Endpoints, client_id: &str, post_logout: &str) -> Option<String> {
+pub fn logout_url(
+    ep: &Endpoints,
+    client_id: &str,
+    post_logout: &str,
+    id_token: Option<&str>,
+) -> Option<String> {
     ep.end_session.as_ref().map(|end| {
-        format!(
+        let mut url = format!(
             "{end}?client_id={}&post_logout_redirect_uri={}",
             urlenc(client_id),
             urlenc(post_logout),
-        )
+        );
+        // With a valid id_token_hint, Keycloak skips its "Do you want to log out?"
+        // confirmation page and redirects straight to post_logout — so the user never
+        // sees Keycloak's unbranded interstitial, only the branded shell/sign-in page.
+        if let Some(t) = id_token.filter(|t| !t.is_empty()) {
+            url.push_str("&id_token_hint=");
+            url.push_str(&urlenc(t));
+        }
+        url
     })
 }
 
 #[derive(Deserialize)]
 struct TokenResp {
     access_token: String,
+    #[serde(default)]
+    id_token: Option<String>,
 }
 
 /// Exchange the authorization code for an access token and project its claims into
@@ -138,6 +157,7 @@ pub async fn exchange(
     let org = claims.organization.into_values().next();
     Ok(Session {
         token: resp.access_token,
+        id_token: resp.id_token.unwrap_or_default(),
         name: claims.name.unwrap_or_default(),
         email: claims.email.unwrap_or_default(),
         org: org.as_ref().map(|o| o.id.clone()).unwrap_or_default(),
