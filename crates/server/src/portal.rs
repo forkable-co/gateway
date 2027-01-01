@@ -57,16 +57,25 @@ pub fn portal_page(brand: &str, s: &Session, apps: &[&App], is_admin: bool, loca
     } else {
         ""
     };
-    let current = apps.first().map(|a| a.key.as_str()).unwrap_or("");
-    let current_name = apps.first().map(|a| a.name.as_str()).unwrap_or("");
-    let current_url = apps.first().map(|a| a.url.as_str()).unwrap_or("about:blank");
-
     let items: String = apps
         .iter()
         .map(|a| {
             format!(
-                r##"<a class="ui-apps-item{cur}" href="#" data-app="{key}"><span class="ui-apps-badge" style="background:{accent};color:#fff">{badge}</span><span class="ui-apps-name">{name}</span></a>"##,
-                cur = if a.key == current { " is-current" } else { "" },
+                r##"<a class="ui-apps-item" href="#" data-app="{key}"><span class="ui-apps-badge" style="background:{accent};color:#fff">{badge}</span><span class="ui-apps-name">{name}</span></a>"##,
+                key = esc(&a.key),
+                accent = esc(a.accent()),
+                badge = badge(&a.name),
+                name = esc(&a.name),
+            )
+        })
+        .collect();
+
+    // Launcher tiles — the landing view. No app loads until one is picked.
+    let launcher_tiles: String = apps
+        .iter()
+        .map(|a| {
+            format!(
+                r##"<button class="launcher-tile" data-app="{key}"><span class="launcher-badge" style="background:{accent}">{badge}</span><span class="launcher-name">{name}</span></button>"##,
                 key = esc(&a.key),
                 accent = esc(a.accent()),
                 badge = badge(&a.name),
@@ -109,6 +118,14 @@ pub fn portal_page(brand: &str, s: &Session, apps: &[&App], is_admin: bool, loca
 .wrap{{display:flex;flex-direction:column;height:100vh}}
 .pop{{position:absolute;z-index:20;margin-top:6px}}.hidden{{display:none}}
 iframe{{flex:1;border:0;width:100%;background:var(--surface)}}
+.launcher{{flex:1;overflow:auto;display:grid;place-items:center;background:var(--bg)}}
+.launcher-inner{{width:min(900px,92%);padding:48px 0}}
+.launcher-head{{font-size:13px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;opacity:.55;margin:0 0 18px 4px}}
+.launcher-grid{{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:16px}}
+.launcher-tile{{display:flex;flex-direction:column;align-items:flex-start;gap:12px;padding:18px;border:1px solid var(--line,#e4e4e7);border-radius:12px;background:var(--surface,#fff);cursor:pointer;font:inherit;text-align:left;transition:border-color .12s,box-shadow .12s}}
+.launcher-tile:hover{{border-color:var(--accent,#6b7280);box-shadow:0 2px 12px rgba(0,0,0,.06)}}
+.launcher-badge{{width:40px;height:40px;border-radius:10px;display:grid;place-items:center;color:#fff;font-weight:700;font-size:16px}}
+.launcher-name{{font-size:15px;font-weight:600;color:var(--ink,#18181b)}}
 .zi-language-picker{{font:inherit;font-size:.8rem;color:inherit;background:var(--surface-2,#f4f4f5);border:1px solid var(--line,#d4d4d8);border-radius:6px;padding:.25rem .5rem;max-width:12rem;cursor:pointer}}
 .zi-language-picker:hover{{border-color:var(--accent,#6b7280)}}
 .zi-language-picker:focus-visible{{outline:2px solid var(--accent,#6b7280);outline-offset:1px}}</style></head>
@@ -123,7 +140,7 @@ iframe{{flex:1;border:0;width:100%;background:var(--surface)}}
       </div>
       <div class="ui-suitehead-ident" style="display:flex;flex-direction:column;line-height:1.15;margin-left:4px">
         <span style="font-size:11px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;opacity:.55">{brand}</span>
-        <span class="ui-suitehead-product" id="product" style="font-size:15px;font-weight:600">{current_name}</span>
+        <span class="ui-suitehead-product" id="product" style="font-size:15px;font-weight:600;cursor:pointer" title="Back to your apps" onclick="showLauncher()">Home</span>
       </div>
     </div>
     <div class="ui-suitehead-right">
@@ -142,7 +159,8 @@ iframe{{flex:1;border:0;width:100%;background:var(--surface)}}
       </div>
     </div>
   </header>
-  <iframe id="app" src="{current_url}/enter?token={token}"></iframe>
+  <iframe id="app" class="hidden"></iframe>
+  <div id="launcher" class="launcher"><div class="launcher-inner"><div class="launcher-head">Your apps</div><div class="launcher-grid">{launcher_tiles}</div></div></div>
 </div>
 <script>
 const token={token_js}, apps={{{origins}}};
@@ -163,17 +181,22 @@ if(langSel){{langSel.addEventListener('click',(e)=>e.stopPropagation());
   langSel.onchange=()=>{{langSel.disabled=true;
     fetch('/account/locale',{{method:'POST',headers:{{'content-type':'application/json'}},body:JSON.stringify({{locale:langSel.value}})}})
       .then(r=>{{if(r.ok)location.href='/login';else langSel.disabled=false;}}).catch(()=>{{langSel.disabled=false;}});}};}}
+function showLauncher(){{document.getElementById('app').classList.add('hidden');
+  document.getElementById('launcher').classList.remove('hidden');
+  document.getElementById('product').textContent='Home';
+  document.querySelectorAll('.ui-apps-item').forEach(x=>x.classList.remove('is-current'));
+  appsMenu.classList.add('hidden');}}
 function openApp(key,open){{const a=apps[key];if(!a)return false;
   let src=a.url+'/enter?token='+encodeURIComponent(token);
   if(open)src+='&open='+encodeURIComponent(open);
-  document.getElementById('app').src=src;
+  const f=document.getElementById('app');f.src=src;f.classList.remove('hidden');
+  document.getElementById('launcher').classList.add('hidden');
   document.getElementById('product').textContent=a.name;
   document.querySelectorAll('.ui-apps-item').forEach(x=>x.classList.toggle('is-current',x.dataset.app===key));
   appsMenu.classList.add('hidden');try{{localStorage.setItem('suite:lastApp',key)}}catch(e){{}}return true;}}
-document.querySelectorAll('.ui-apps-item').forEach(el=>el.onclick=(e)=>{{e.preventDefault();openApp(el.dataset.app);}});
-// Restore the app you last had open (unless it's already the default first tile), so
-// a reload/sign-in returns you where you were rather than always the first app.
-try{{const _l=localStorage.getItem('suite:lastApp'),_f=Object.keys(apps)[0];if(_l&&apps[_l]&&_l!==_f)openApp(_l);}}catch(e){{}}
+document.querySelectorAll('.ui-apps-item,.launcher-tile').forEach(el=>el.onclick=(e)=>{{e.preventDefault();openApp(el.dataset.app);}});
+// Land on the launcher; a returning session restores the app you last had open.
+try{{const _l=localStorage.getItem('suite:lastApp');if(_l&&apps[_l])openApp(_l);else showLauncher();}}catch(e){{showLauncher();}}
 // Cross-app deep-link: an app (in the iframe) asks the shell to open a sibling at a
 // target, e.g. clicking a PDF in file0 -> {{type:'suite:open',app:'pdf0',open:'<id>'}}.
 // Only messages from a known app origin, naming an entitled app, are honoured.
@@ -186,9 +209,7 @@ window.addEventListener('message',(e)=>{{if(!appOrigins.has(e.origin))return;
         items = items,
         admin_item = admin_item,
         lang_item = lang_item,
-        current_name = esc(current_name),
-        current_url = esc(current_url),
-        token = esc(&s.token),
+        launcher_tiles = launcher_tiles,
         token_js = serde_json::to_string(&s.token).unwrap_or_else(|_| "\"\"".into()),
         origins = origins,
         initial = esc(&initial),
