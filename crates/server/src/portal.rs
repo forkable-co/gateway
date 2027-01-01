@@ -201,7 +201,7 @@ window.addEventListener('message',(e)=>{{if(!appOrigins.has(e.origin))return;
 /// The suite admin UI — a self-contained page that drives id0 through the gateway's
 /// `/admin/api/*` proxy (orgs, members, entitlements). Suite-admins only. Styled with
 /// the `@0/ui` shell + tokens to match the rest of the suite.
-pub fn admin_page(brand: &str, s: &Session, updates_enabled: bool) -> String {
+pub fn admin_page(brand: &str, s: &Session, updates_enabled: bool, apps: &[App]) -> String {
     let initial = s
         .name
         .chars()
@@ -212,6 +212,12 @@ pub fn admin_page(brand: &str, s: &Session, updates_enabled: bool) -> String {
     // The admin-plane nav appears only when there's more than one area to move
     // between (i.e. updater is wired); Organisations is the current tab here.
     let nav = admin_nav("orgs", updates_enabled);
+    // The products this deployment offers, injected as JSON so the org editor renders
+    // an entitlement checkbox per product instead of free-text keys.
+    let products = serde_json::to_string(
+        &apps.iter().map(|a| serde_json::json!({ "key": a.key, "name": a.name })).collect::<Vec<_>>(),
+    )
+    .unwrap_or_else(|_| "[]".to_string());
     // Raw template (the JS/CSS use braces); user fields spliced via replace().
     PAGE.replace("__NAME__", &esc(&s.name))
         .replace("__EMAIL__", &esc(&s.email))
@@ -219,6 +225,7 @@ pub fn admin_page(brand: &str, s: &Session, updates_enabled: bool) -> String {
         .replace("__INITIAL__", &esc(&initial))
         .replace("__BRAND__", &esc(brand))
         .replace("__NAV__", &nav)
+        .replace("__PRODUCTS__", &products)
 }
 
 /// The admin-plane tab nav (Organisations / Updates). `current` is "orgs" or
@@ -332,6 +339,9 @@ const api=(m,p,b)=>fetch('/admin/api'+p,{method:m,headers:b?{'content-type':'app
 const el=(h)=>{const t=document.createElement('template');t.innerHTML=h.trim();return t.content.firstChild};
 const busy=(btn,on)=>{if(!btn)return;btn.disabled=on;btn.dataset.l=btn.dataset.l||btn.innerHTML;btn.innerHTML=on?'<span class="spin"></span>':btn.dataset.l};
 let orgs=[],sel=null;
+const PRODUCTS=__PRODUCTS__;
+const entBoxes=(s)=>PRODUCTS.map(p=>'<label style="display:inline-flex;align-items:center;gap:6px;font-size:14px;margin:4px 16px 4px 0"><input type="checkbox" value="'+esc(p.key)+'"'+((s||[]).indexOf(p.key)>=0?' checked':'')+'> '+esc(p.name)+'</label>').join('')||'<span class="muted">No products in this deployment.</span>';
+const checkedEnts=id=>[...document.getElementById(id).querySelectorAll('input:checked')].map(c=>c.value);
 
 async function loadOrgs(){const box=document.getElementById('orgs');box.innerHTML='<div class="muted" style="font-size:13px"><span class="spin"></span> Loading…</div>';
   try{orgs=await api('GET','/v1/orgs')}catch(e){box.innerHTML='<div class="msg err"></div>';box.firstChild.textContent=e;return}
@@ -346,11 +356,11 @@ function showCreate(){sel=null;loadOrgs();document.getElementById('detail').inne
   <div class="sec"><h2>New organisation</h2>
     <label>Name</label><input id="c-name" placeholder="Acme Inc" autofocus>
     <div style="height:12px"></div>
-    <label>Entitlements <span class="muted">(comma-separated product keys)</span></label><input id="c-ent" placeholder="grid0, word0">
+    <label>Products</label><div id="c-ent" style="margin-top:6px">${entBoxes([])}</div>
     <div style="margin-top:16px"><button class="btn btn-primary" id="c-btn" onclick="createOrg(this)">Create organisation</button></div>
     <div id="c-msg" class="msg"></div></div>`;document.getElementById('c-name').focus()}
 
-async function createOrg(btn){const name=val('c-name'),ent=list('c-ent'),m=document.getElementById('c-msg');m.className='msg';m.textContent='';
+async function createOrg(btn){const name=val('c-name'),ent=checkedEnts('c-ent'),m=document.getElementById('c-msg');m.className='msg';m.textContent='';
   if(!name){m.className='msg err';m.textContent='Name is required.';return}
   busy(btn,true);try{const o=await api('POST','/v1/orgs',{name,entitlements:ent});await loadOrgs();openOrg(o.id)}catch(e){m.className='msg err';m.textContent=e}finally{busy(btn,false)}}
 
@@ -358,14 +368,14 @@ async function openOrg(id){sel=id;loadOrgs();const d=document.getElementById('de
   const o=orgs.find(x=>x.id===id)||{id,name:'',entitlements:[]};let members=[];try{members=await api('GET','/v1/orgs/'+id+'/members')}catch(e){}
   d.innerHTML=`<div class="title"></div><div class="sub">org ${esc(id)}</div>
     <div class="sec"><h2>Entitlements</h2>
-      <label>Product keys <span class="muted">(comma-separated)</span></label><input id="e-ent">
+      <label>Products</label><div id="e-ent" style="margin-top:6px"></div>
       <div style="margin-top:14px"><button class="btn btn-primary btn-sm" id="e-btn" onclick="saveEnt('${id}',this)">Save</button></div>
       <div id="e-msg" class="msg"></div></div>
     <div class="sec"><h2>Members</h2><table><thead><tr><th>Email</th><th>Name</th><th></th></tr></thead><tbody id="mtb"></tbody></table>
       <div class="row" style="margin-top:14px"><div><label>Invite by email</label><input id="m-email" placeholder="person@acme.test"></div><div><label>Name <span class="muted">(optional)</span></label><input id="m-name"></div><button class="btn btn-primary" id="m-btn" onclick="addMember('${id}',this)">Add</button></div>
       <div id="m-msg" class="msg"></div></div>
     <div class="sec danger-zone"><h2>Danger zone</h2><div style="display:flex;align-items:center;justify-content:space-between;gap:12px"><span class="muted" style="font-size:13px">Delete this organisation and its membership.</span><span id="del-wrap"><button class="btn btn-danger btn-sm" onclick="askDelete('${id}')">Delete organisation</button></span></div><div id="d-msg" class="msg"></div></div>`;
-  d.querySelector('.title').textContent=o.name;document.getElementById('e-ent').value=(o.entitlements||[]).join(', ');
+  d.querySelector('.title').textContent=o.name;document.getElementById('e-ent').innerHTML=entBoxes(o.entitlements||[]);
   renderMembers(members)}
 
 function renderMembers(members){const tb=document.getElementById('mtb');tb.innerHTML='';
@@ -374,7 +384,7 @@ function renderMembers(members){const tb=document.getElementById('mtb');tb.inner
     tr.children[0].textContent=m.email||'';tr.children[1].textContent=m.name||'';
     const b=el('<button class="btn btn-danger btn-sm">Remove</button>');b.onclick=()=>removeMember(sel,m.id,b);tr.children[2].appendChild(b);tb.appendChild(tr)})}
 
-async function saveEnt(id,btn){const ent=list('e-ent'),m=document.getElementById('e-msg');m.className='msg';m.textContent='';busy(btn,true);
+async function saveEnt(id,btn){const ent=checkedEnts('e-ent'),m=document.getElementById('e-msg');m.className='msg';m.textContent='';busy(btn,true);
   try{await api('PUT','/v1/orgs/'+id+'/entitlements',{entitlements:ent});m.className='msg ok';m.textContent='Saved.';await loadOrgs()}catch(e){m.className='msg err';m.textContent=e}finally{busy(btn,false)}}
 
 async function addMember(id,btn){const email=val('m-email'),name=val('m-name'),m=document.getElementById('m-msg');m.className='msg';m.textContent='';

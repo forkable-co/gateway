@@ -297,7 +297,7 @@ async fn set_locale(
 async fn admin_page(State(state): State<AppState>, session: Session) -> Response {
     match admin_caller(&session, &state.cfg.admin_role, "/admin").await {
         Ok(user) => {
-            Html(portal::admin_page(&state.cfg.brand, &user, state.cfg.updater_url.is_some()))
+            Html(portal::admin_page(&state.cfg.brand, &user, state.cfg.updater_url.is_some(), &state.cfg.apps))
                 .into_response()
         }
         Err(r) => r,
